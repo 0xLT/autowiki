@@ -1,0 +1,9 @@
+wiki:
+  path: wiki
+reports:
+  path: reports
+provider:
+  name: openai
+  model: gpt-4o-mini
+  required_env:
+    - OPENAI_API_KEY
