@@ -81,6 +81,30 @@ def test_real_provider_factories_validate_required_keys(tmp_path: Path, monkeypa
     assert anthropic_model.__class__.__name__ == "ChatAnthropic"
 
 
+def test_real_provider_factories_default_to_process_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("TAVILY_API_KEY", "test-key")
+    config = load_config(
+        write_config(
+            "provider:\n"
+            "  name: openai\n"
+            "  model: gpt-4o-mini\n"
+            "search:\n"
+            "  provider: tavily\n"
+            "  max_results: 2\n"
+        )
+    )
+
+    model = create_chat_model(config)
+    search = create_search_tool(config)
+
+    assert model.__class__.__name__ == "ChatOpenAI"
+    assert search.__class__.__name__ == "TavilySearch"
+
+
 def test_normalize_search_results_handles_tavily_shape() -> None:
     sources = normalize_search_results(
         {

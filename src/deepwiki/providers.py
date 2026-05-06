@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
@@ -49,7 +50,7 @@ class FakeSearchTool:
 
 
 def _env(env: Mapping[str, str] | None) -> Mapping[str, str]:
-    return env or {}
+    return os.environ if env is None else env
 
 
 def _missing_env(name: str, env: Mapping[str, str]) -> bool:
