@@ -1,12 +1,19 @@
 from pathlib import Path
-from typing import Optional
 
 import typer
 
 app = typer.Typer(
     help="Research topics with LangChain/LangGraph and safely sync findings into a markdown wiki.",
-    no_args_is_help=True,
+    invoke_without_command=True,
 )
+
+
+@app.callback()
+def main(ctx: typer.Context) -> None:
+    """Research topics and sync findings into a local wiki."""
+    if ctx.invoked_subcommand is None:
+        typer.echo(ctx.get_help())
+        raise typer.Exit(0)
 
 
 @app.command()
