@@ -14,8 +14,9 @@ reports:
 provider:
   name: openai
   model: gpt-4o-mini
-  required_env:
-    - OPENAI_API_KEY
+search:
+  provider: tavily
+  max_results: 5
 """
 
 ENV_EXAMPLE = """# Required when provider.name is openai in config.yaml.
@@ -23,6 +24,9 @@ OPENAI_API_KEY=
 
 # Use this instead if provider.name is anthropic.
 ANTHROPIC_API_KEY=
+
+# Required when search.provider is tavily in config.yaml.
+TAVILY_API_KEY=
 """
 
 SCHEMA_TEMPLATE = """# deepwiki schema
@@ -59,6 +63,9 @@ class DeepwikiConfig:
     provider_name: str
     provider_model: str
     required_env: list[str]
+    search_provider: str
+    search_max_results: int
+    search_required_env: list[str]
 
 
 def _as_mapping(value: Any, name: str) -> dict[str, Any]:
@@ -76,10 +83,19 @@ def load_config(path: Path) -> DeepwikiConfig:
     wiki = _as_mapping(root.get("wiki", {}), "wiki")
     reports = _as_mapping(root.get("reports", {}), "reports")
     provider = _as_mapping(root.get("provider", {}), "provider")
+    search = _as_mapping(root.get("search", {}), "search")
 
     required_env = provider.get("required_env", [])
     if not isinstance(required_env, list) or not all(isinstance(item, str) for item in required_env):
         raise ValueError("provider.required_env must be a list of strings")
+
+    search_required_env = search.get("required_env", [])
+    if not isinstance(search_required_env, list) or not all(isinstance(item, str) for item in search_required_env):
+        raise ValueError("search.required_env must be a list of strings")
+
+    search_max_results = search.get("max_results", 5)
+    if not isinstance(search_max_results, int) or search_max_results < 1:
+        raise ValueError("search.max_results must be a positive integer")
 
     return DeepwikiConfig(
         wiki_path=Path(str(wiki.get("path", "wiki"))),
@@ -87,6 +103,9 @@ def load_config(path: Path) -> DeepwikiConfig:
         provider_name=str(provider.get("name", "openai")),
         provider_model=str(provider.get("model", "gpt-4o-mini")),
         required_env=required_env,
+        search_provider=str(search.get("provider", "tavily")),
+        search_max_results=search_max_results,
+        search_required_env=search_required_env,
     )
 
 
@@ -176,15 +195,18 @@ def run_doctor(root: Path) -> DoctorResult:
         messages.append(f"MISSING reports path: {config.reports_path.as_posix()}")
         ok = False
 
-    for env_name in config.required_env:
-        if env_values.get(env_name):
-            messages.append(f"OK provider env: {env_name}")
-        else:
-            messages.append(f"MISSING {env_name}: set it in .env or the environment")
-            ok = False
+    from deepwiki.providers import validate_provider_setup
+
+    provider_messages = validate_provider_setup(config, env_values)
+    messages.extend(provider_messages)
+    if any(message.startswith(("INVALID ", "MISSING ")) for message in provider_messages):
+        ok = False
 
     if ok:
-        messages.append(f"Doctor passed: {config.provider_name} / {config.provider_model}")
+        messages.append(
+            f"Doctor passed: {config.provider_name} / {config.provider_model}; "
+            f"search={config.search_provider}"
+        )
     else:
         messages.append("Doctor failed: fix the missing items above")
 

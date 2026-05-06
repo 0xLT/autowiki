@@ -30,7 +30,7 @@ def test_no_args_shows_help_successfully() -> None:
 def test_command_stubs_run() -> None:
     with runner.isolated_filesystem():
         init_result = runner.invoke(app, ["init"])
-        Path(".env").write_text("OPENAI_API_KEY=test-key\n", encoding="utf-8")
+        Path(".env").write_text("OPENAI_API_KEY=test-key\nTAVILY_API_KEY=test-key\n", encoding="utf-8")
         doctor_result = runner.invoke(app, ["doctor"])
         research_result = runner.invoke(app, ["research", "LangGraph"])
         sync_result = runner.invoke(app, ["sync", "reports/example.md"])
