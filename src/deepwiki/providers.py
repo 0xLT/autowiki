@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 from deepwiki.config import DeepwikiConfig
+from deepwiki.models import Source
 
 
 MODEL_ENV_BY_PROVIDER = {
@@ -19,15 +19,6 @@ SEARCH_ENV_BY_PROVIDER = {
 class ProviderConfigError(RuntimeError):
     """Raised when a configured model or search provider cannot be created."""
 
-
-@dataclass(frozen=True)
-class Source:
-    """Normalized source returned by the search provider."""
-
-    title: str
-    url: str
-    content: str
-    raw: Mapping[str, Any] = field(default_factory=dict)
 
 
 class FakeSearchTool:
