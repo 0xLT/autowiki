@@ -1,0 +1,80 @@
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from deepwiki.cli import app
+from deepwiki.config import load_config, load_env_file
+
+runner = CliRunner()
+
+
+def test_init_creates_workspace_files_without_overwriting() -> None:
+    with runner.isolated_filesystem():
+        existing_config = Path("workspace/config.yaml")
+        existing_config.parent.mkdir()
+        existing_config.write_text("custom: true\n", encoding="utf-8")
+
+        result = runner.invoke(app, ["init", "workspace"])
+
+        assert result.exit_code == 0
+        assert existing_config.read_text(encoding="utf-8") == "custom: true\n"
+        assert Path("workspace/.env.example").is_file()
+        assert Path("workspace/wiki/SCHEMA.md").is_file()
+        assert Path("workspace/wiki/Index.md").is_file()
+        assert Path("workspace/wiki/Log.md").is_file()
+        assert Path("workspace/reports").is_dir()
+        assert "exists: config.yaml" in result.stdout
+        assert "created: wiki/SCHEMA.md" in result.stdout
+
+
+def test_load_config_and_env_file() -> None:
+    with runner.isolated_filesystem():
+        Path("config.yaml").write_text(
+            "wiki:\n"
+            "  path: knowledge\n"
+            "reports:\n"
+            "  path: output/reports\n"
+            "provider:\n"
+            "  name: anthropic\n"
+            "  model: claude-sonnet-4-5\n"
+            "  required_env:\n"
+            "    - ANTHROPIC_API_KEY\n",
+            encoding="utf-8",
+        )
+        Path(".env").write_text(
+            "ANTHROPIC_API_KEY=test-key\n# ignored\nEMPTY=\nQUOTED=\"hello world\"\n",
+            encoding="utf-8",
+        )
+
+        config = load_config(Path("config.yaml"))
+        env = load_env_file(Path(".env"))
+
+        assert config.wiki_path == Path("knowledge")
+        assert config.reports_path == Path("output/reports")
+        assert config.provider_name == "anthropic"
+        assert config.provider_model == "claude-sonnet-4-5"
+        assert config.required_env == ["ANTHROPIC_API_KEY"]
+        assert env == {
+            "ANTHROPIC_API_KEY": "test-key",
+            "EMPTY": "",
+            "QUOTED": "hello world",
+        }
+
+
+def test_doctor_reports_missing_and_ready_provider_setup() -> None:
+    with runner.isolated_filesystem():
+        init_result = runner.invoke(app, ["init"])
+        assert init_result.exit_code == 0
+
+        missing_result = runner.invoke(app, ["doctor"])
+        assert missing_result.exit_code == 1
+        assert "OK config.yaml" in missing_result.stdout
+        assert "OK wiki path: wiki" in missing_result.stdout
+        assert "OK reports path: reports" in missing_result.stdout
+        assert "MISSING OPENAI_API_KEY" in missing_result.stdout
+
+        Path(".env").write_text("OPENAI_API_KEY=test-key\n", encoding="utf-8")
+        ready_result = runner.invoke(app, ["doctor"])
+        assert ready_result.exit_code == 0
+        assert "OK provider env: OPENAI_API_KEY" in ready_result.stdout
+        assert "Doctor passed" in ready_result.stdout

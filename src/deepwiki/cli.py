@@ -2,6 +2,8 @@ from pathlib import Path
 
 import typer
 
+from deepwiki.config import init_workspace, run_doctor
+
 app = typer.Typer(
     help="Research topics with LangChain/LangGraph and safely sync findings into a markdown wiki.",
     invoke_without_command=True,
@@ -21,13 +23,23 @@ def init(
     path: Path = typer.Argument(Path("."), help="Workspace directory to initialize."),
 ) -> None:
     """Initialize a deepwiki workspace."""
-    typer.echo(f"init stub: {path}")
+    created, existing = init_workspace(path)
+    for item in created:
+        typer.echo(f"created: {item}")
+    for item in existing:
+        typer.echo(f"exists: {item}")
 
 
 @app.command()
-def doctor() -> None:
+def doctor(
+    path: Path = typer.Argument(Path("."), help="Workspace directory to validate."),
+) -> None:
     """Validate local configuration and provider setup."""
-    typer.echo("doctor stub")
+    result = run_doctor(path)
+    for message in result.messages:
+        typer.echo(message)
+    if not result.ok:
+        raise typer.Exit(1)
 
 
 @app.command()

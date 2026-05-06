@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+DEFAULT_CONFIG = """wiki:
+  path: wiki
+reports:
+  path: reports
+provider:
+  name: openai
+  model: gpt-4o-mini
+  required_env:
+    - OPENAI_API_KEY
+"""
+
+ENV_EXAMPLE = """# Required when provider.name is openai in config.yaml.
+OPENAI_API_KEY=
+
+# Use this instead if provider.name is anthropic.
+ANTHROPIC_API_KEY=
+"""
+
+SCHEMA_TEMPLATE = """# deepwiki schema
+
+Each wiki page should preserve these sections:
+
+## Summary
+
+## Claims
+
+## Sources
+
+Sync is conservative: dry-run is the default, durable writes require `--apply`, and new pages require explicit opt-in.
+"""
+
+INDEX_TEMPLATE = """# Index
+
+List canonical wiki pages and aliases here.
+
+## Pages
+
+"""
+
+LOG_TEMPLATE = """# Log
+
+Sync activity will be appended here.
+"""
+
+
+@dataclass(frozen=True)
+class DeepwikiConfig:
+    wiki_path: Path
+    reports_path: Path
+    provider_name: str
+    provider_model: str
+    required_env: list[str]
+
+
+def _as_mapping(value: Any, name: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{name} must be a mapping")
+    return value
+
+
+def load_config(path: Path) -> DeepwikiConfig:
+    if not path.exists():
+        raise FileNotFoundError(f"missing config file: {path}")
+
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    root = _as_mapping(data, "config")
+    wiki = _as_mapping(root.get("wiki", {}), "wiki")
+    reports = _as_mapping(root.get("reports", {}), "reports")
+    provider = _as_mapping(root.get("provider", {}), "provider")
+
+    required_env = provider.get("required_env", [])
+    if not isinstance(required_env, list) or not all(isinstance(item, str) for item in required_env):
+        raise ValueError("provider.required_env must be a list of strings")
+
+    return DeepwikiConfig(
+        wiki_path=Path(str(wiki.get("path", "wiki"))),
+        reports_path=Path(str(reports.get("path", "reports"))),
+        provider_name=str(provider.get("name", "openai")),
+        provider_model=str(provider.get("model", "gpt-4o-mini")),
+        required_env=required_env,
+    )
+
+
+def load_env_file(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+
+    values: dict[str, str] = {}
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key:
+            values[key] = value
+    return values
+
+
+def _write_if_missing(path: Path, content: str, created: list[str], existing: list[str], root: Path) -> None:
+    label = path.relative_to(root).as_posix()
+    if path.exists():
+        existing.append(label)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    created.append(label)
+
+
+def init_workspace(root: Path) -> tuple[list[str], list[str]]:
+    root.mkdir(parents=True, exist_ok=True)
+    created: list[str] = []
+    existing: list[str] = []
+
+    _write_if_missing(root / "config.yaml", DEFAULT_CONFIG, created, existing, root)
+    _write_if_missing(root / ".env.example", ENV_EXAMPLE, created, existing, root)
+    _write_if_missing(root / "wiki" / "SCHEMA.md", SCHEMA_TEMPLATE, created, existing, root)
+    _write_if_missing(root / "wiki" / "Index.md", INDEX_TEMPLATE, created, existing, root)
+    _write_if_missing(root / "wiki" / "Log.md", LOG_TEMPLATE, created, existing, root)
+
+    reports_path = root / "reports"
+    if reports_path.exists():
+        existing.append("reports/")
+    else:
+        reports_path.mkdir(parents=True)
+        created.append("reports/")
+
+    return created, existing
+
+
+@dataclass(frozen=True)
+class DoctorResult:
+    ok: bool
+    messages: list[str]
+
+
+def run_doctor(root: Path) -> DoctorResult:
+    messages: list[str] = []
+    config_path = root / "config.yaml"
+
+    try:
+        config = load_config(config_path)
+    except FileNotFoundError as exc:
+        return DoctorResult(False, [f"MISSING config.yaml: {exc}"])
+    except Exception as exc:
+        return DoctorResult(False, [f"INVALID config.yaml: {exc}"])
+
+    messages.append("OK config.yaml")
+    env_values = {**load_env_file(root / ".env"), **os.environ}
+
+    wiki_path = root / config.wiki_path
+    reports_path = root / config.reports_path
+    ok = True
+
+    if wiki_path.is_dir():
+        messages.append(f"OK wiki path: {config.wiki_path.as_posix()}")
+    else:
+        messages.append(f"MISSING wiki path: {config.wiki_path.as_posix()}")
+        ok = False
+
+    if reports_path.is_dir():
+        messages.append(f"OK reports path: {config.reports_path.as_posix()}")
+    else:
+        messages.append(f"MISSING reports path: {config.reports_path.as_posix()}")
+        ok = False
+
+    for env_name in config.required_env:
+        if env_values.get(env_name):
+            messages.append(f"OK provider env: {env_name}")
+        else:
+            messages.append(f"MISSING {env_name}: set it in .env or the environment")
+            ok = False
+
+    if ok:
+        messages.append(f"Doctor passed: {config.provider_name} / {config.provider_model}")
+    else:
+        messages.append("Doctor failed: fix the missing items above")
+
+    return DoctorResult(ok, messages)
