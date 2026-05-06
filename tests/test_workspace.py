@@ -51,7 +51,12 @@ def test_load_config_and_env_file() -> None:
             "  name: anthropic\n"
             "  model: claude-sonnet-4-5\n"
             "  required_env:\n"
-            "    - ANTHROPIC_API_KEY\n",
+            "    - ANTHROPIC_API_KEY\n"
+            "search:\n"
+            "  provider: tavily\n"
+            "  max_results: 3\n"
+            "  required_env:\n"
+            "    - TAVILY_API_KEY\n",
             encoding="utf-8",
         )
         Path(".env").write_text(
@@ -67,6 +72,9 @@ def test_load_config_and_env_file() -> None:
         assert config.provider_name == "anthropic"
         assert config.provider_model == "claude-sonnet-4-5"
         assert config.required_env == ["ANTHROPIC_API_KEY"]
+        assert config.search_provider == "tavily"
+        assert config.search_max_results == 3
+        assert config.search_required_env == ["TAVILY_API_KEY"]
         assert env == {
             "ANTHROPIC_API_KEY": "test-key",
             "EMPTY": "",
@@ -85,9 +93,13 @@ def test_doctor_reports_missing_and_ready_provider_setup() -> None:
         assert "OK wiki path: wiki" in missing_result.stdout
         assert "OK reports path: reports" in missing_result.stdout
         assert "MISSING OPENAI_API_KEY" in missing_result.stdout
+        assert "MISSING TAVILY_API_KEY" in missing_result.stdout
 
-        Path(".env").write_text("OPENAI_API_KEY=test-key\n", encoding="utf-8")
+        Path(".env").write_text("OPENAI_API_KEY=test-key\nTAVILY_API_KEY=test-key\n", encoding="utf-8")
         ready_result = runner.invoke(app, ["doctor"])
         assert ready_result.exit_code == 0
         assert "OK provider env: OPENAI_API_KEY" in ready_result.stdout
+        assert "OK search env: TAVILY_API_KEY" in ready_result.stdout
+        assert "OK model provider" in ready_result.stdout
+        assert "OK search provider" in ready_result.stdout
         assert "Doctor passed" in ready_result.stdout

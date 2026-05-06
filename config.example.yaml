@@ -7,3 +7,8 @@ provider:
   model: gpt-4o-mini
   required_env:
     - OPENAI_API_KEY
+search:
+  provider: tavily
+  max_results: 5
+  required_env:
+    - TAVILY_API_KEY

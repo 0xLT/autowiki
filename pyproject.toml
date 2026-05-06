@@ -6,6 +6,9 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "langchain>=1.2,<2",
+    "langchain-anthropic>=1.0,<2",
+    "langchain-openai>=1.0,<2",
+    "langchain-tavily>=0.2,<1",
     "langgraph>=1.1,<2",
     "pyyaml>=6.0,<7",
     "typer>=0.25,<1",
