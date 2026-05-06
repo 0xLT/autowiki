@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import yaml
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
 from deepwiki.config import load_config
@@ -8,8 +9,18 @@ from deepwiki.providers import FakeSearchTool
 from deepwiki.research import compile_research_graph, render_report, run_research
 
 
-def write_fake_config() -> Path:
-    path = Path("config.yaml")
+class CapturingModel:
+    def __init__(self, response: str = "captured summary") -> None:
+        self.response = response
+        self.prompts: list[str] = []
+
+    def invoke(self, prompt: str):
+        self.prompts.append(prompt)
+        return self.response
+
+
+def write_fake_config(path: Path | None = None) -> Path:
+    path = path or Path("config.yaml")
     path.write_text(
         "wiki:\n"
         "  path: wiki\n"
@@ -42,6 +53,24 @@ def test_research_graph_compiles_and_runs_with_fake_providers() -> None:
     assert result.get("errors", []) == []
 
 
+def test_synthesis_prompt_includes_accumulated_evidence() -> None:
+    model = CapturingModel("evidence summary")
+    search = FakeSearchTool(
+        [Source(title="LangGraph docs", url="https://example.com/langgraph", content="Stateful graphs")]
+    )
+
+    result = compile_research_graph(model, search).invoke({"topic": "LangGraph"})
+
+    assert result["summary"] == "evidence summary"
+    assert len(model.prompts) == 1
+    prompt = model.prompts[0]
+    assert "Use only the evidence below" in prompt
+    assert "LangGraph docs: Stateful graphs" in prompt
+    assert "https://example.com/langgraph" in prompt
+    assert "Claims:" in prompt
+    assert "Sources:" in prompt
+
+
 def test_research_run_writes_structured_report_with_fake_providers(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
     config = load_config(write_fake_config())
@@ -52,7 +81,7 @@ def test_research_run_writes_structured_report_with_fake_providers(tmp_path: Pat
     report = result.report_path.read_text(encoding="utf-8")
     assert "# Research: LangGraph" in report
     assert "## Summary" in report
-    assert "fake response" in report
+    assert "No sources were found for LangGraph." in report
     assert "## Findings" in report
     assert "## Entities" in report
     assert "## Claims" in report
@@ -80,15 +109,30 @@ def test_graph_node_failures_are_recorded_cleanly() -> None:
 
     result = compile_research_graph(model, BrokenSearch()).invoke({"topic": "LangGraph"})
 
-    assert result["summary"] == "summary still works"
+    assert result["summary"] == "No sources were found for LangGraph."
     assert any("landscape failed: boom" in error for error in result["errors"])
     assert any("pinpoint failed: boom" in error for error in result["errors"])
     assert any("recency failed: boom" in error for error in result["errors"])
 
 
-def test_render_report_includes_errors() -> None:
+def test_render_report_quotes_frontmatter_scalars(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
     config = load_config(write_fake_config())
-    output = run_research("LangGraph", config, Path("."), {}).output
+    output = run_research("LangGraph: state\na: b", config, tmp_path, {}).output
+    output.metadata.model = "fake: model"
+
+    report = render_report(output)
+    frontmatter = report.split("---", 2)[1]
+    parsed = yaml.safe_load(frontmatter)
+
+    assert parsed["topic"] == "LangGraph: state\na: b"
+    assert parsed["model"] == "fake: model"
+
+
+def test_render_report_includes_errors(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    config = load_config(write_fake_config())
+    output = run_research("LangGraph", config, tmp_path, {}).output
     output.errors.append("example warning")
 
     report = render_report(output)
