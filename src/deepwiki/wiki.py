@@ -62,16 +62,17 @@ def parse_wiki(wiki_path: Path) -> list[WikiPage]:
     if not wiki_path.is_dir():
         raise WikiParseError(f"wiki path is not a directory: {wiki_path}")
 
+    wiki_root = wiki_path.resolve()
     pages: dict[Path, WikiPage] = {}
     index_path = wiki_path / "Index.md"
     if index_path.exists():
-        for page in parse_index(index_path):
+        for page in parse_index(index_path, wiki_root=wiki_root):
             pages[page.path] = page
 
     for path in sorted(wiki_path.rglob("*.md")):
         if path.name in {"Index.md", "SCHEMA.md", "Log.md"}:
             continue
-        page = parse_page(path)
+        page = parse_page(path, wiki_root=wiki_root)
         existing = pages.get(page.path)
         if existing is not None:
             aliases = tuple(dict.fromkeys((*existing.aliases, *page.aliases)))
@@ -82,9 +83,10 @@ def parse_wiki(wiki_path: Path) -> list[WikiPage]:
     return list(pages.values())
 
 
-def parse_index(path: Path) -> list[WikiPage]:
+def parse_index(path: Path, *, wiki_root: Path | None = None) -> list[WikiPage]:
     """Parse Index.md page links and optional aliases."""
 
+    root = (wiki_root or path.parent).resolve()
     pages: list[WikiPage] = []
     for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         line = raw_line.strip()
@@ -97,13 +99,16 @@ def parse_index(path: Path) -> list[WikiPage]:
         if rel_path.is_absolute() or ".." in rel_path.parts:
             raise WikiParseError(f"Index.md entry must use a relative page path at line {line_number}")
         aliases = _parse_aliases(match.group("aliases") or "")
-        pages.append(WikiPage(path=(path.parent / rel_path).resolve(), title=match.group("title").strip(), aliases=aliases))
+        page_path = _resolve_wiki_page_path(path.parent / rel_path, root)
+        pages.append(WikiPage(path=page_path, title=match.group("title").strip(), aliases=aliases))
     return pages
 
 
-def parse_page(path: Path) -> WikiPage:
+def parse_page(path: Path, *, wiki_root: Path | None = None) -> WikiPage:
     """Parse one wiki page frontmatter for title and aliases."""
 
+    root = (wiki_root or path.parent).resolve()
+    resolved_path = _resolve_wiki_page_path(path, root)
     text = path.read_text(encoding="utf-8")
     frontmatter: dict[str, object] = {}
     body = text
@@ -127,7 +132,7 @@ def parse_page(path: Path) -> WikiPage:
         raise WikiParseError(f"page frontmatter aliases must be a list of strings: {path}")
 
     return WikiPage(
-        path=path.resolve(),
+        path=resolved_path,
         title=(title_value or _heading_title(body) or path.stem).strip(),
         aliases=tuple(alias.strip() for alias in aliases_value if alias.strip()),
     )
@@ -188,12 +193,19 @@ def match_entity(
     """Match an entity to an existing page without creating pages."""
 
     names = [entity.name, *entity.aliases]
+    exact_matches: list[tuple[WikiPage, str]] = []
     for name in names:
         for page in pages:
             for candidate in (page.title, *page.aliases):
                 if name == candidate:
-                    return EntityMatch(entity=entity, page=page, match_kind="exact", matched_text=candidate)
+                    exact_matches.append((page, candidate))
+    exact_match = _single_page_match(exact_matches)
+    if exact_match is not None:
+        return EntityMatch(entity=entity, page=exact_match[0], match_kind="exact", matched_text=exact_match[1])
+    if _has_ambiguous_pages(exact_matches):
+        return None
 
+    normalized_matches: list[tuple[WikiPage, str]] = []
     for name in names:
         normalized_name = normalize_title(name)
         if not normalized_name:
@@ -201,9 +213,16 @@ def match_entity(
         for page in pages:
             for candidate in (page.title, *page.aliases):
                 if normalized_name == normalize_title(candidate):
-                    return EntityMatch(entity=entity, page=page, match_kind="normalized", matched_text=candidate)
+                    normalized_matches.append((page, candidate))
+    normalized_match = _single_page_match(normalized_matches)
+    if normalized_match is not None:
+        return EntityMatch(
+            entity=entity, page=normalized_match[0], match_kind="normalized", matched_text=normalized_match[1]
+        )
+    if _has_ambiguous_pages(normalized_matches):
+        return None
 
-    best: tuple[float, WikiPage, str] | None = None
+    fuzzy_matches: list[tuple[float, WikiPage, str]] = []
     for name in names:
         normalized_name = normalize_title(name)
         if len(normalized_name) < 5:
@@ -214,11 +233,16 @@ def match_entity(
                 if abs(len(normalized_name) - len(normalized_candidate)) > 6:
                     continue
                 score = SequenceMatcher(None, normalized_name, normalized_candidate).ratio()
-                if score >= fuzzy_threshold and (best is None or score > best[0]):
-                    best = (score, page, candidate)
-    if best is None:
+                if score >= fuzzy_threshold:
+                    fuzzy_matches.append((score, page, candidate))
+    if not fuzzy_matches:
         return None
-    return EntityMatch(entity=entity, page=best[1], match_kind="fuzzy", matched_text=best[2])
+    best_score = max(score for score, _page, _candidate in fuzzy_matches)
+    best_matches = [(page, candidate) for score, page, candidate in fuzzy_matches if score == best_score]
+    fuzzy_match = _single_page_match(best_matches)
+    if fuzzy_match is None:
+        return None
+    return EntityMatch(entity=entity, page=fuzzy_match[0], match_kind="fuzzy", matched_text=fuzzy_match[1])
 
 
 def normalize_title(value: str) -> str:
@@ -231,6 +255,23 @@ class _MutableRoute:
     matches: list[EntityMatch] = field(default_factory=list)
     claims: list[Claim] = field(default_factory=list)
     sources: list[Source] = field(default_factory=list)
+
+
+def _resolve_wiki_page_path(path: Path, wiki_root: Path) -> Path:
+    resolved_path = path.resolve()
+    if not resolved_path.is_relative_to(wiki_root):
+        raise WikiParseError(f"page path resolves outside wiki root: {path}")
+    return resolved_path
+
+
+def _single_page_match(matches: list[tuple[WikiPage, str]]) -> tuple[WikiPage, str] | None:
+    if not matches or _has_ambiguous_pages(matches):
+        return None
+    return matches[0]
+
+
+def _has_ambiguous_pages(matches: list[tuple[WikiPage, str]]) -> bool:
+    return len({page.path for page, _candidate in matches}) > 1
 
 
 def _parse_aliases(value: str) -> tuple[str, ...]:

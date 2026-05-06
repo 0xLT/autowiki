@@ -110,6 +110,71 @@ def test_parse_wiki_rejects_malformed_frontmatter(tmp_path: Path) -> None:
         parse_wiki(wiki)
 
 
+def test_parse_wiki_rejects_indexed_symlink_outside_wiki_root(tmp_path: Path) -> None:
+    wiki = tmp_path / "wiki"
+    outside = tmp_path / "outside"
+    wiki.mkdir()
+    outside.mkdir()
+    write_page(outside / "Escaped.md", "Escaped")
+    (wiki / "Escaped.md").symlink_to(outside / "Escaped.md")
+    (wiki / "Index.md").write_text("# Index\n\n- [Escaped](Escaped.md)\n", encoding="utf-8")
+
+    with pytest.raises(WikiParseError, match="outside wiki root"):
+        parse_wiki(wiki)
+
+
+def test_parse_wiki_rejects_discovered_symlink_outside_wiki_root(tmp_path: Path) -> None:
+    wiki = tmp_path / "wiki"
+    outside = tmp_path / "outside"
+    wiki.mkdir()
+    outside.mkdir()
+    (wiki / "Index.md").write_text("# Index\n", encoding="utf-8")
+    write_page(outside / "Escaped.md", "Escaped")
+    (wiki / "Escaped.md").symlink_to(outside / "Escaped.md")
+
+    with pytest.raises(WikiParseError, match="outside wiki root"):
+        parse_wiki(wiki)
+
+
+def test_duplicate_exact_aliases_are_unmatched_as_ambiguous(tmp_path: Path) -> None:
+    wiki = tmp_path / "wiki"
+    wiki.mkdir()
+    (wiki / "Index.md").write_text("# Index\n", encoding="utf-8")
+    write_page(wiki / "First.md", "First", aliases=["Shared"])
+    write_page(wiki / "Second.md", "Second", aliases=["Shared"])
+
+    plan = route_report_to_wiki(report_for(EntityMention(name="Shared")), wiki)
+
+    assert plan.touched_pages == ()
+    assert plan.unmatched_entities[0].entity.name == "Shared"
+
+
+def test_duplicate_normalized_titles_are_unmatched_as_ambiguous(tmp_path: Path) -> None:
+    wiki = tmp_path / "wiki"
+    wiki.mkdir()
+    (wiki / "Index.md").write_text("# Index\n", encoding="utf-8")
+    write_page(wiki / "First.md", "LangGraph Platform")
+    write_page(wiki / "Second.md", "LangGraph-Platform")
+
+    plan = route_report_to_wiki(report_for(EntityMention(name="langgraph platform")), wiki)
+
+    assert plan.touched_pages == ()
+    assert plan.unmatched_entities[0].entity.name == "langgraph platform"
+
+
+def test_equal_fuzzy_candidates_are_unmatched_as_ambiguous(tmp_path: Path) -> None:
+    wiki = tmp_path / "wiki"
+    wiki.mkdir()
+    (wiki / "Index.md").write_text("# Index\n", encoding="utf-8")
+    write_page(wiki / "First.md", "LangGraph A")
+    write_page(wiki / "Second.md", "LangGraph B")
+
+    plan = route_report_to_wiki(report_for(EntityMention(name="LangGraph")), wiki, fuzzy_threshold=0.8)
+
+    assert plan.touched_pages == ()
+    assert plan.unmatched_entities[0].entity.name == "LangGraph"
+
+
 def test_fixture_wiki_routes_fixture_report() -> None:
     root = Path(__file__).parent / "fixtures"
     from deepwiki.research import parse_report_file
