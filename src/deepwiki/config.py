@@ -14,13 +14,9 @@ reports:
 provider:
   name: openai
   model: gpt-4o-mini
-  required_env:
-    - OPENAI_API_KEY
 search:
   provider: tavily
   max_results: 5
-  required_env:
-    - TAVILY_API_KEY
 """
 
 ENV_EXAMPLE = """# Required when provider.name is openai in config.yaml.
@@ -199,25 +195,11 @@ def run_doctor(root: Path) -> DoctorResult:
         messages.append(f"MISSING reports path: {config.reports_path.as_posix()}")
         ok = False
 
-    for env_name in config.required_env:
-        if env_values.get(env_name):
-            messages.append(f"OK provider env: {env_name}")
-        else:
-            messages.append(f"MISSING {env_name}: set it in .env or the environment")
-            ok = False
-
-    for env_name in config.search_required_env:
-        if env_values.get(env_name):
-            messages.append(f"OK search env: {env_name}")
-        else:
-            messages.append(f"MISSING {env_name}: set it in .env or the environment")
-            ok = False
-
     from deepwiki.providers import validate_provider_setup
 
     provider_messages = validate_provider_setup(config, env_values)
     messages.extend(provider_messages)
-    if any(message.startswith("INVALID ") for message in provider_messages):
+    if any(message.startswith(("INVALID ", "MISSING ")) for message in provider_messages):
         ok = False
 
     if ok:

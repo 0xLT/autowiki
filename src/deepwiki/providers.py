@@ -6,6 +6,15 @@ from typing import Any, Mapping, Sequence
 from deepwiki.config import DeepwikiConfig
 
 
+MODEL_ENV_BY_PROVIDER = {
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+}
+SEARCH_ENV_BY_PROVIDER = {
+    "tavily": "TAVILY_API_KEY",
+}
+
+
 class ProviderConfigError(RuntimeError):
     """Raised when a configured model or search provider cannot be created."""
 
@@ -26,7 +35,11 @@ class FakeSearchTool:
     def __init__(self, results: Sequence[Source] | None = None) -> None:
         self.results = list(results or [])
 
-    def invoke(self, query: str) -> list[dict[str, Any]]:
+    def invoke(self, input: str | Mapping[str, Any]) -> list[dict[str, Any]]:
+        if isinstance(input, Mapping):
+            query = str(input.get("query") or input.get("input") or "")
+        else:
+            query = input
         if not query.strip():
             raise ValueError("query must not be empty")
         return [
@@ -59,22 +72,24 @@ def create_chat_model(config: DeepwikiConfig, env: Mapping[str, str] | None = No
         return FakeListChatModel(responses=["fake response"])
 
     if provider == "openai":
-        if _missing_env("OPENAI_API_KEY", values):
-            raise ProviderConfigError("missing OPENAI_API_KEY for provider.name=openai")
+        env_name = MODEL_ENV_BY_PROVIDER[provider]
+        if _missing_env(env_name, values):
+            raise ProviderConfigError(f"missing {env_name} for provider.name=openai")
         try:
             from langchain_openai import ChatOpenAI
         except ImportError as exc:  # pragma: no cover - dependency is installed in normal envs
             raise ProviderConfigError("install langchain-openai to use provider.name=openai") from exc
-        return ChatOpenAI(model=config.provider_model, api_key=values["OPENAI_API_KEY"])
+        return ChatOpenAI(model=config.provider_model, api_key=values[env_name])
 
     if provider == "anthropic":
-        if _missing_env("ANTHROPIC_API_KEY", values):
-            raise ProviderConfigError("missing ANTHROPIC_API_KEY for provider.name=anthropic")
+        env_name = MODEL_ENV_BY_PROVIDER[provider]
+        if _missing_env(env_name, values):
+            raise ProviderConfigError(f"missing {env_name} for provider.name=anthropic")
         try:
             from langchain_anthropic import ChatAnthropic
         except ImportError as exc:  # pragma: no cover - dependency is installed in normal envs
             raise ProviderConfigError("install langchain-anthropic to use provider.name=anthropic") from exc
-        return ChatAnthropic(model=config.provider_model, api_key=values["ANTHROPIC_API_KEY"])
+        return ChatAnthropic(model=config.provider_model, api_key=values[env_name])
 
     raise ProviderConfigError(
         f"unsupported provider.name={config.provider_name!r}; expected openai, anthropic, or fake"
@@ -95,15 +110,14 @@ def create_search_tool(config: DeepwikiConfig, env: Mapping[str, str] | None = N
         return FakeSearchTool()
 
     if search_provider == "tavily":
-        if _missing_env("TAVILY_API_KEY", values):
-            raise ProviderConfigError("missing TAVILY_API_KEY for search.provider=tavily")
+        env_name = SEARCH_ENV_BY_PROVIDER[search_provider]
+        if _missing_env(env_name, values):
+            raise ProviderConfigError(f"missing {env_name} for search.provider=tavily")
         try:
             from langchain_tavily import TavilySearch
-            from langchain_tavily._utilities import TavilySearchAPIWrapper
         except ImportError as exc:  # pragma: no cover - dependency is installed in normal envs
             raise ProviderConfigError("install langchain-tavily to use search.provider=tavily") from exc
-        api_wrapper = TavilySearchAPIWrapper(tavily_api_key=values["TAVILY_API_KEY"])
-        return TavilySearch(max_results=config.search_max_results, api_wrapper=api_wrapper)
+        return TavilySearch(max_results=config.search_max_results, tavily_api_key=values[env_name])
 
     raise ProviderConfigError(
         f"unsupported search.provider={config.search_provider!r}; expected tavily or fake"
@@ -138,6 +152,17 @@ def validate_provider_setup(config: DeepwikiConfig, env: Mapping[str, str]) -> l
     """Return actionable provider/search validation messages without network calls."""
 
     messages: list[str] = []
+    for env_name in provider_required_env(config):
+        if env.get(env_name):
+            messages.append(f"OK provider env: {env_name}")
+        else:
+            messages.append(f"MISSING {env_name}: set it in .env or the environment")
+    for env_name in search_required_env(config):
+        if env.get(env_name):
+            messages.append(f"OK search env: {env_name}")
+        else:
+            messages.append(f"MISSING {env_name}: set it in .env or the environment")
+
     for factory, label in ((create_chat_model, "model provider"), (create_search_tool, "search provider")):
         try:
             factory(config, env)
@@ -146,3 +171,31 @@ def validate_provider_setup(config: DeepwikiConfig, env: Mapping[str, str]) -> l
         else:
             messages.append(f"OK {label}")
     return messages
+
+
+def provider_required_env(config: DeepwikiConfig) -> list[str]:
+    """Return selected built-in plus user-configured model provider env vars."""
+
+    selected = MODEL_ENV_BY_PROVIDER.get(config.provider_name.lower())
+    known = set(MODEL_ENV_BY_PROVIDER.values())
+    extras = [name for name in config.required_env if name == selected or name not in known]
+    return _dedupe([selected, *extras])
+
+
+def search_required_env(config: DeepwikiConfig) -> list[str]:
+    """Return selected built-in plus user-configured search provider env vars."""
+
+    selected = SEARCH_ENV_BY_PROVIDER.get(config.search_provider.lower())
+    known = set(SEARCH_ENV_BY_PROVIDER.values())
+    extras = [name for name in config.search_required_env if name == selected or name not in known]
+    return _dedupe([selected, *extras])
+
+
+def _dedupe(values: Sequence[str | None]) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for value in values:
+        if value and value not in seen:
+            seen.add(value)
+            result.append(value)
+    return result

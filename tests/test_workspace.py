@@ -103,3 +103,37 @@ def test_doctor_reports_missing_and_ready_provider_setup() -> None:
         assert "OK model provider" in ready_result.stdout
         assert "OK search provider" in ready_result.stdout
         assert "Doctor passed" in ready_result.stdout
+
+
+def test_doctor_accepts_initialized_workspace_switched_to_fake_providers() -> None:
+    with runner.isolated_filesystem():
+        init_result = runner.invoke(app, ["init"])
+        assert init_result.exit_code == 0
+
+        config_path = Path("config.yaml")
+        config_path.write_text(
+            "wiki:\n"
+            "  path: wiki\n"
+            "reports:\n"
+            "  path: reports\n"
+            "provider:\n"
+            "  name: fake\n"
+            "  model: gpt-4o-mini\n"
+            "  required_env:\n"
+            "    - OPENAI_API_KEY\n"
+            "search:\n"
+            "  provider: fake\n"
+            "  max_results: 5\n"
+            "  required_env:\n"
+            "    - TAVILY_API_KEY\n",
+            encoding="utf-8",
+        )
+
+        result = runner.invoke(app, ["doctor"])
+
+        assert result.exit_code == 0
+        assert "MISSING OPENAI_API_KEY" not in result.stdout
+        assert "MISSING TAVILY_API_KEY" not in result.stdout
+        assert "OK model provider" in result.stdout
+        assert "OK search provider" in result.stdout
+        assert "Doctor passed: fake / gpt-4o-mini; search=fake" in result.stdout
