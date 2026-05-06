@@ -376,16 +376,20 @@ def _numbered(items: list[str]) -> list[str]:
     return [f"{index + 1}. {item}" for index, item in enumerate(items)] or ["None"]
 
 
+def _single_line(value: str) -> str:
+    return " ".join(value.split())
+
+
 def _bullets(items: Iterable[tuple[str, list[str]]]) -> list[str]:
     rows = []
     for text, urls in items:
         suffix = "" if not urls else " " + " ".join(f"[{index + 1}]({url})" for index, url in enumerate(urls))
-        rows.append(f"- {text}{suffix}")
+        rows.append(f"- {_single_line(text)}{suffix}")
     return rows or ["- None"]
 
 
 def _plain_bullets(items: list[str]) -> list[str]:
-    return [f"- {item}" for item in items] or ["- None"]
+    return [f"- {_single_line(item)}" for item in items] or ["- None"]
 
 
 def _source_lines(sources: list[Source]) -> list[str]:

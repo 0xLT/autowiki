@@ -180,6 +180,29 @@ def test_parse_report_extracts_sync_sections(tmp_path: Path) -> None:
     assert parsed.errors == ["non-fatal warning"]
 
 
+def test_rendered_report_with_multiline_bullet_text_round_trips() -> None:
+    output = ResearchOutput(
+        metadata=ReportMetadata(topic="LangGraph", model="fake-model", search_provider="fake"),
+        summary="LangGraph uses stateful graph execution.",
+        findings=[Finding(summary="first line\nsecond line\twith spacing", source_urls=["https://example.com/langgraph"])],
+        entities=[EntityMention(name="LangGraph\nPlatform", source_urls=["https://example.com/langgraph"])],
+        claims=[Claim(text="LangGraph supports\nstateful agents", source_urls=["https://example.com/langgraph"])],
+        contradictions=[Contradiction(summary="No\ncontradictions found", source_urls=[])],
+        sources=[Source(title="LangGraph docs", url="https://example.com/langgraph")],
+        errors=["warning line one\nwarning line two"],
+    )
+
+    report = render_report(output)
+    parsed = parse_report(report)
+
+    assert parsed.findings[0].summary == "first line second line with spacing"
+    assert parsed.findings[0].source_urls == ["https://example.com/langgraph"]
+    assert parsed.entities[0].name == "LangGraph Platform"
+    assert parsed.claims[0].text == "LangGraph supports stateful agents"
+    assert parsed.contradictions[0].summary == "No contradictions found"
+    assert parsed.errors == ["warning line one warning line two"]
+
+
 def test_parse_report_rejects_malformed_reports_with_actionable_errors() -> None:
     with pytest.raises(ReportParseError, match="frontmatter"):
         parse_report("# not a report\n")
