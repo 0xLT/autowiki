@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+import yaml
 from langgraph.graph import END, StateGraph
 
 from deepwiki.config import DeepwikiConfig
@@ -155,7 +156,10 @@ def _synthesis_node(model: Any) -> Callable[[ResearchGraphState], ResearchGraphS
             fallback = f"No sources were found for {state['topic']}."
 
         try:
-            response = model.invoke(SYNTHESIS_PROMPT.format(topic=state["topic"]))
+            prompt = _synthesis_prompt(state)
+            if prompt is None:
+                return {"summary": fallback}
+            response = model.invoke(prompt)
             content = str(getattr(response, "content", response)).strip()
         except Exception as exc:
             return {"summary": fallback, "errors": [f"synthesis model failed: {exc}"]}
@@ -163,6 +167,33 @@ def _synthesis_node(model: Any) -> Callable[[ResearchGraphState], ResearchGraphS
         return {"summary": content or fallback}
 
     return run
+
+
+def _synthesis_prompt(state: ResearchGraphState) -> str | None:
+    findings = state.get("findings", [])
+    claims = state.get("claims", [])
+    contradictions = state.get("contradictions", [])
+    sources = state.get("sources", [])
+    if not findings and not claims and not sources:
+        return None
+
+    lines = [
+        SYNTHESIS_PROMPT.format(topic=state["topic"]),
+        "Use only the evidence below. If evidence is insufficient, say so.",
+        "",
+        "Findings:",
+        *_numbered([_with_urls(finding.summary, finding.source_urls) for finding in findings]),
+        "",
+        "Claims:",
+        *_numbered([_with_urls(claim.text, claim.source_urls) for claim in claims]),
+        "",
+        "Contradictions:",
+        *_numbered([_with_urls(item.summary, item.source_urls) for item in contradictions]),
+        "",
+        "Sources:",
+        *_numbered([f"{source.title}: {source.url}" for source in sources]),
+    ]
+    return "\n".join(lines)
 
 
 def _finding_summary(source: Source) -> str:
@@ -180,12 +211,18 @@ def _write_report(reports_path: Path, output: ResearchOutput) -> Path:
 
 
 def render_report(output: ResearchOutput) -> str:
+    frontmatter = yaml.safe_dump(
+        {
+            "topic": output.metadata.topic,
+            "created_at": output.metadata.created_at.isoformat(),
+            "model": output.metadata.model,
+            "search_provider": output.metadata.search_provider,
+        },
+        sort_keys=False,
+    ).strip()
     lines = [
         "---",
-        f"topic: {output.metadata.topic}",
-        f"created_at: {output.metadata.created_at.isoformat()}",
-        f"model: {output.metadata.model}",
-        f"search_provider: {output.metadata.search_provider}",
+        frontmatter,
         "---",
         "",
         f"# Research: {output.metadata.topic}",
@@ -211,6 +248,16 @@ def render_report(output: ResearchOutput) -> str:
     if output.errors:
         lines.extend(["", "## Errors", *_plain_bullets(output.errors)])
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _with_urls(text: str, urls: list[str]) -> str:
+    if not urls:
+        return text
+    return f"{text} Sources: {', '.join(urls)}"
+
+
+def _numbered(items: list[str]) -> list[str]:
+    return [f"{index + 1}. {item}" for index, item in enumerate(items)] or ["None"]
 
 
 def _bullets(items: Iterable[tuple[str, list[str]]]) -> list[str]:
