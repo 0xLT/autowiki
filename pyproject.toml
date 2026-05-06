@@ -1,0 +1,27 @@
+[project]
+name = "deepwiki"
+version = "0.1.0"
+description = "LangChain/LangGraph CLI for researching topics and safely syncing findings into a local wiki."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "langchain>=1.2,<2",
+    "langgraph>=1.1,<2",
+    "typer>=0.25,<1",
+]
+
+[project.scripts]
+deepwiki = "deepwiki.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
