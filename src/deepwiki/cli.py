@@ -1,8 +1,10 @@
+import os
 from pathlib import Path
 
 import typer
 
-from deepwiki.config import init_workspace, run_doctor
+from deepwiki.config import init_workspace, load_config, load_env_file, run_doctor
+from deepwiki.research import ResearchGraphError, run_research
 
 app = typer.Typer(
     help="Research topics with LangChain/LangGraph and safely sync findings into a markdown wiki.",
@@ -55,8 +57,23 @@ def research(
     """Research a topic and write a markdown report."""
     if not topic.strip():
         raise typer.BadParameter("topic must not be empty")
-    mode = "apply" if apply else "dry-run" if sync else "research-only"
-    typer.echo(f"research stub: {topic} ({mode})")
+    if apply and not sync:
+        sync = True
+    try:
+        config = load_config(Path("config.yaml"))
+        result = run_research(topic, config, Path("."), {**load_env_file(Path(".env")), **os.environ})
+    except (FileNotFoundError, ValueError, ResearchGraphError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+    typer.echo(f"report: {result.report_path.as_posix()}")
+    typer.echo(f"sources: {len(result.output.sources)}")
+    typer.echo(f"findings: {len(result.output.findings)}")
+    if result.output.errors:
+        typer.echo(f"warnings: {len(result.output.errors)}")
+    if sync:
+        mode = "apply" if apply else "dry-run"
+        typer.echo(f"sync stub: {result.report_path.as_posix()} ({mode})")
 
 
 @app.command()

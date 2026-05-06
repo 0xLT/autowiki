@@ -1,0 +1,245 @@
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from langgraph.graph import END, StateGraph
+
+from deepwiki.config import DeepwikiConfig
+from deepwiki.models import (
+    Claim,
+    Contradiction,
+    EntityMention,
+    Finding,
+    ResearchGraphState,
+    ResearchOutput,
+    Source,
+    empty_research_state,
+    state_to_research_output,
+)
+from deepwiki.providers import create_chat_model, create_search_tool, normalize_search_results
+
+
+LANDSCAPE_PROMPT = "Map the research landscape for: {topic}"
+PINPOINT_PROMPT = "Find precise facts and named entities for: {topic}"
+CONTRADICTION_PROMPT = "Look for conflicting claims about: {topic}"
+RECENCY_PROMPT = "Find recent developments for: {topic}"
+SYNTHESIS_PROMPT = "Synthesize a cited research report for: {topic}"
+
+
+class ResearchGraphError(RuntimeError):
+    """Raised when the research graph cannot run or write its report."""
+
+
+@dataclass(frozen=True)
+class ResearchRunResult:
+    report_path: Path
+    output: ResearchOutput
+
+
+def compile_research_graph(model: Any, search_tool: Any) -> Any:
+    """Compile the MVP LangGraph research graph."""
+
+    graph = StateGraph(ResearchGraphState)
+    graph.add_node("landscape", _safe_node("landscape", _search_node(search_tool, LANDSCAPE_PROMPT)))
+    graph.add_node("pinpoint", _safe_node("pinpoint", _search_node(search_tool, PINPOINT_PROMPT)))
+    graph.add_node("contradiction", _safe_node("contradiction", _contradiction_node))
+    graph.add_node("recency", _safe_node("recency", _search_node(search_tool, RECENCY_PROMPT)))
+    graph.add_node("synthesis", _safe_node("synthesis", _synthesis_node(model)))
+    graph.set_entry_point("landscape")
+    graph.add_edge("landscape", "pinpoint")
+    graph.add_edge("pinpoint", "contradiction")
+    graph.add_edge("contradiction", "recency")
+    graph.add_edge("recency", "synthesis")
+    graph.add_edge("synthesis", END)
+    return graph.compile()
+
+
+def run_research(
+    topic: str,
+    config: DeepwikiConfig,
+    root: Path,
+    env: Mapping[str, str] | None = None,
+) -> ResearchRunResult:
+    """Run research and write a markdown report into the configured reports path."""
+
+    clean_topic = topic.strip()
+    if not clean_topic:
+        raise ResearchGraphError("topic must not be empty")
+
+    try:
+        model = create_chat_model(config, env)
+        search_tool = create_search_tool(config, env)
+        graph = compile_research_graph(model, search_tool)
+        state = graph.invoke(
+            empty_research_state(
+                clean_topic,
+                model=config.provider_model,
+                search_provider=config.search_provider,
+            )
+        )
+    except Exception as exc:
+        raise ResearchGraphError(f"research graph failed: {exc}") from exc
+
+    output = state_to_research_output(state)
+    report_path = _write_report(root / config.reports_path, output)
+    return ResearchRunResult(report_path=report_path, output=output)
+
+
+def _safe_node(
+    name: str,
+    node: Callable[[ResearchGraphState], ResearchGraphState],
+) -> Callable[[ResearchGraphState], ResearchGraphState]:
+    def wrapped(state: ResearchGraphState) -> ResearchGraphState:
+        try:
+            return node(state)
+        except Exception as exc:  # pragma: no cover - exercised through graph tests
+            return {"errors": [f"{name} failed: {exc}"]}
+
+    return wrapped
+
+
+def _search_node(search_tool: Any, prompt: str) -> Callable[[ResearchGraphState], ResearchGraphState]:
+    def run(state: ResearchGraphState) -> ResearchGraphState:
+        topic = state["topic"]
+        query = prompt.format(topic=topic)
+        raw_results = search_tool.invoke({"query": query})
+        sources = normalize_search_results(raw_results)
+        source_urls = [str(source.url) for source in sources]
+        findings = [
+            Finding(
+                summary=_finding_summary(source),
+                source_urls=[str(source.url)],
+                confidence="source-backed",
+            )
+            for source in sources
+        ]
+        entities = [EntityMention(name=topic, kind="topic", source_urls=source_urls)] if sources else []
+        claims = [
+            Claim(text=finding.summary, subject=topic, source_urls=finding.source_urls)
+            for finding in findings
+        ]
+        return {"sources": sources, "findings": findings, "entities": entities, "claims": claims}
+
+    return run
+
+
+def _contradiction_node(state: ResearchGraphState) -> ResearchGraphState:
+    claims = state.get("claims", [])
+    contradictions: list[Contradiction] = []
+    seen: dict[str, int] = {}
+    for index, claim in enumerate(claims):
+        normalized = claim.text.lower().replace("not ", "").strip()
+        previous = seen.get(normalized)
+        if previous is not None and claim.text.lower() != claims[previous].text.lower():
+            contradictions.append(
+                Contradiction(
+                    summary=f"Potential conflict between claims {previous} and {index}",
+                    claim_indices=[previous, index],
+                    source_urls=[*claims[previous].source_urls, *claim.source_urls],
+                )
+            )
+        seen[normalized] = index
+    return {"contradictions": contradictions}
+
+
+def _synthesis_node(model: Any) -> Callable[[ResearchGraphState], ResearchGraphState]:
+    def run(state: ResearchGraphState) -> ResearchGraphState:
+        findings = state.get("findings", [])
+        if findings:
+            fallback = " ".join(finding.summary for finding in findings[:3])
+        else:
+            fallback = f"No sources were found for {state['topic']}."
+
+        try:
+            response = model.invoke(SYNTHESIS_PROMPT.format(topic=state["topic"]))
+            content = str(getattr(response, "content", response)).strip()
+        except Exception as exc:
+            return {"summary": fallback, "errors": [f"synthesis model failed: {exc}"]}
+
+        return {"summary": content or fallback}
+
+    return run
+
+
+def _finding_summary(source: Source) -> str:
+    content = source.content.strip()
+    if content:
+        return f"{source.title}: {content}"
+    return f"{source.title}: source found at {source.url}"
+
+
+def _write_report(reports_path: Path, output: ResearchOutput) -> Path:
+    reports_path.mkdir(parents=True, exist_ok=True)
+    path = _available_path(reports_path, _slugify(output.metadata.topic) + ".md")
+    path.write_text(render_report(output), encoding="utf-8")
+    return path
+
+
+def render_report(output: ResearchOutput) -> str:
+    lines = [
+        "---",
+        f"topic: {output.metadata.topic}",
+        f"created_at: {output.metadata.created_at.isoformat()}",
+        f"model: {output.metadata.model}",
+        f"search_provider: {output.metadata.search_provider}",
+        "---",
+        "",
+        f"# Research: {output.metadata.topic}",
+        "",
+        "## Summary",
+        output.summary or "No summary generated.",
+        "",
+        "## Findings",
+        *_bullets((finding.summary, finding.source_urls) for finding in output.findings),
+        "",
+        "## Entities",
+        *_bullets((entity.name, entity.source_urls) for entity in output.entities),
+        "",
+        "## Claims",
+        *_bullets((claim.text, claim.source_urls) for claim in output.claims),
+        "",
+        "## Contradictions",
+        *_bullets((item.summary, item.source_urls) for item in output.contradictions),
+        "",
+        "## Sources",
+        *_source_lines(output.sources),
+    ]
+    if output.errors:
+        lines.extend(["", "## Errors", *_plain_bullets(output.errors)])
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _bullets(items: Iterable[tuple[str, list[str]]]) -> list[str]:
+    rows = []
+    for text, urls in items:
+        suffix = "" if not urls else " " + " ".join(f"[{index + 1}]({url})" for index, url in enumerate(urls))
+        rows.append(f"- {text}{suffix}")
+    return rows or ["- None"]
+
+
+def _plain_bullets(items: list[str]) -> list[str]:
+    return [f"- {item}" for item in items] or ["- None"]
+
+
+def _source_lines(sources: list[Source]) -> list[str]:
+    return [f"- [{source.title}]({source.url})" for source in sources] or ["- None"]
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return slug or "research-report"
+
+
+def _available_path(directory: Path, filename: str) -> Path:
+    stem = Path(filename).stem
+    suffix = Path(filename).suffix
+    candidate = directory / filename
+    counter = 2
+    while candidate.exists():
+        candidate = directory / f"{stem}-{counter}{suffix}"
+        counter += 1
+    return candidate

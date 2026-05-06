@@ -31,6 +31,14 @@ def test_command_stubs_run() -> None:
     with runner.isolated_filesystem():
         init_result = runner.invoke(app, ["init"])
         Path(".env").write_text("OPENAI_API_KEY=test-key\nTAVILY_API_KEY=test-key\n", encoding="utf-8")
+        Path("config.yaml").write_text(
+            "provider:\n"
+            "  name: fake\n"
+            "  model: fake-model\n"
+            "search:\n"
+            "  provider: fake\n",
+            encoding="utf-8",
+        )
         doctor_result = runner.invoke(app, ["doctor"])
         research_result = runner.invoke(app, ["research", "LangGraph"])
         sync_result = runner.invoke(app, ["sync", "reports/example.md"])
@@ -40,10 +48,19 @@ def test_command_stubs_run() -> None:
     assert doctor_result.exit_code == 0
     assert "Doctor passed" in doctor_result.stdout
     assert research_result.exit_code == 0
-    assert research_result.stdout == "research stub: LangGraph (research-only)\n"
+    assert "report: reports/langgraph.md" in research_result.stdout
+    assert "sources: 0" in research_result.stdout
+    assert "findings: 0" in research_result.stdout
     assert sync_result.exit_code == 0
     assert sync_result.stdout == "sync stub: reports/example.md (dry-run)\n"
 
 
 def test_langchain_and_langgraph_imports_work() -> None:
     assert require_langchain_imports() == ("langchain", "langgraph")
+
+
+def test_research_rejects_empty_topic() -> None:
+    result = runner.invoke(app, ["research", "   "])
+
+    assert result.exit_code != 0
+    assert "topic must not be empty" in result.stderr
