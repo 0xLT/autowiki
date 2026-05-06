@@ -85,6 +85,7 @@ class ResearchOutput(BaseModel):
     entities: list[EntityMention] = Field(default_factory=list)
     claims: list[Claim] = Field(default_factory=list)
     contradictions: list[Contradiction] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
 
     def to_report_dict(self) -> dict[str, Any]:
         """Return JSON-safe data for the markdown report writer."""
@@ -103,6 +104,7 @@ class ResearchGraphState(TypedDict, total=False):
     entities: Annotated[list[EntityMention], append_items]
     claims: Annotated[list[Claim], append_items]
     contradictions: Annotated[list[Contradiction], append_items]
+    errors: Annotated[list[str], append_items]
 
 
 def empty_research_state(
@@ -122,6 +124,7 @@ def empty_research_state(
         "entities": [],
         "claims": [],
         "contradictions": [],
+        "errors": [],
     }
 
 
@@ -138,4 +141,5 @@ def state_to_research_output(state: ResearchGraphState) -> ResearchOutput:
         entities=state.get("entities", []),
         claims=state.get("claims", []),
         contradictions=state.get("contradictions", []),
+        errors=state.get("errors", []),
     )
