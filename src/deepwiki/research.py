@@ -375,7 +375,7 @@ def _markdown_links(value: str) -> list[tuple[int, int, str, str]]:
     links: list[tuple[int, int, str, str]] = []
     index = 0
     while index < len(value):
-        if value[index] != "[":
+        if value[index] != "[" or _is_escaped(value, index):
             index += 1
             continue
 
@@ -397,17 +397,19 @@ def _markdown_links(value: str) -> list[tuple[int, int, str, str]]:
 
 
 def _find_unescaped(value: str, char: str, start: int) -> int | None:
-    escaped = False
     for index in range(start, len(value)):
-        if escaped:
-            escaped = False
-            continue
-        if value[index] == "\\":
-            escaped = True
-            continue
-        if value[index] == char:
+        if value[index] == char and not _is_escaped(value, index):
             return index
     return None
+
+
+def _is_escaped(value: str, index: int) -> bool:
+    backslashes = 0
+    cursor = index - 1
+    while cursor >= 0 and value[cursor] == "\\":
+        backslashes += 1
+        cursor -= 1
+    return backslashes % 2 == 1
 
 
 def _unescape_link_text(value: str) -> str:
@@ -432,7 +434,7 @@ def _extract_links(value: str) -> tuple[str, list[str]]:
     text = value
     for start, end, _, _ in reversed(links):
         text = f"{text[:start].rstrip()} {text[end:].lstrip()}"
-    return text.strip(), urls
+    return _unescape_link_text(text.strip()), urls
 
 
 def _with_urls(text: str, urls: list[str]) -> str:
@@ -453,6 +455,10 @@ def _escape_link_text(value: str) -> str:
     return _single_line(value).replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
 
 
+def _escape_bullet_text(value: str) -> str:
+    return _escape_link_text(value)
+
+
 def _escape_link_url(value: str) -> str:
     return quote(_single_line(value), safe="%/:?#[]@!$&'*,;=+~")
 
@@ -461,12 +467,12 @@ def _bullets(items: Iterable[tuple[str, list[str]]]) -> list[str]:
     rows = []
     for text, urls in items:
         suffix = "" if not urls else " " + " ".join(f"[{index + 1}]({_escape_link_url(url)})" for index, url in enumerate(urls))
-        rows.append(f"- {_single_line(text)}{suffix}")
+        rows.append(f"- {_escape_bullet_text(text)}{suffix}")
     return rows or ["- None"]
 
 
 def _plain_bullets(items: list[str]) -> list[str]:
-    return [f"- {_single_line(item)}" for item in items] or ["- None"]
+    return [f"- {_escape_bullet_text(item)}" for item in items] or ["- None"]
 
 
 def _source_lines(sources: list[Source]) -> list[str]:

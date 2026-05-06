@@ -228,6 +228,36 @@ def test_rendered_report_with_markdown_link_delimiters_round_trips() -> None:
     assert str(parsed.sources[0].url) == url
 
 
+def test_rendered_report_with_markdown_links_in_bullet_text_round_trips() -> None:
+    output = ResearchOutput(
+        metadata=ReportMetadata(topic="LangGraph", model="fake-model", search_provider="fake"),
+        summary="LangGraph uses stateful graph execution.",
+        findings=[
+            Finding(
+                summary="Read [docs](https://example.com/doc) for details",
+                source_urls=["https://example.com/langgraph"],
+            )
+        ],
+        entities=[EntityMention(name="LangGraph [Platform](https://example.com/platform)", source_urls=[])],
+        claims=[Claim(text="Claim includes [literal](https://example.com/literal)", source_urls=[])],
+        contradictions=[Contradiction(summary="Conflict in [note](https://example.com/note)", source_urls=[])],
+        sources=[],
+        errors=["warning has [link](https://example.com/warning)"],
+    )
+
+    report = render_report(output)
+    parsed = parse_report(report)
+
+    assert "Read \\[docs\\](https://example.com/doc)" in report
+    assert parsed.findings[0].summary == "Read [docs](https://example.com/doc) for details"
+    assert parsed.findings[0].source_urls == ["https://example.com/langgraph"]
+    assert parsed.entities[0].name == "LangGraph [Platform](https://example.com/platform)"
+    assert parsed.entities[0].source_urls == []
+    assert parsed.claims[0].text == "Claim includes [literal](https://example.com/literal)"
+    assert parsed.contradictions[0].summary == "Conflict in [note](https://example.com/note)"
+    assert parsed.errors == ["warning has [link](https://example.com/warning)"]
+
+
 def test_parse_report_rejects_malformed_reports_with_actionable_errors() -> None:
     with pytest.raises(ReportParseError, match="frontmatter"):
         parse_report("# not a report\n")
