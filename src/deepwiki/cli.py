@@ -23,7 +23,11 @@ def init(
     path: Path = typer.Argument(Path("."), help="Workspace directory to initialize."),
 ) -> None:
     """Initialize a deepwiki workspace."""
-    created, existing = init_workspace(path)
+    try:
+        created, existing = init_workspace(path)
+    except NotADirectoryError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(1) from exc
     for item in created:
         typer.echo(f"created: {item}")
     for item in existing:

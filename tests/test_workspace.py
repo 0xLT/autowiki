@@ -27,6 +27,19 @@ def test_init_creates_workspace_files_without_overwriting() -> None:
         assert "created: wiki/SCHEMA.md" in result.stdout
 
 
+def test_init_fails_when_reports_path_is_file() -> None:
+    with runner.isolated_filesystem():
+        reports_path = Path("workspace/reports")
+        reports_path.parent.mkdir()
+        reports_path.write_text("not a directory\n", encoding="utf-8")
+
+        result = runner.invoke(app, ["init", "workspace"])
+
+        assert result.exit_code == 1
+        assert "reports path exists but is not a directory" in result.stderr
+        assert reports_path.is_file()
+
+
 def test_load_config_and_env_file() -> None:
     with runner.isolated_filesystem():
         Path("config.yaml").write_text(

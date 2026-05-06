@@ -129,8 +129,10 @@ def init_workspace(root: Path) -> tuple[list[str], list[str]]:
     _write_if_missing(root / "wiki" / "Log.md", LOG_TEMPLATE, created, existing, root)
 
     reports_path = root / "reports"
-    if reports_path.exists():
+    if reports_path.is_dir():
         existing.append("reports/")
+    elif reports_path.exists():
+        raise NotADirectoryError(f"reports path exists but is not a directory: {reports_path}")
     else:
         reports_path.mkdir(parents=True)
         created.append("reports/")
