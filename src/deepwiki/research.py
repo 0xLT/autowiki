@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
+from urllib.parse import quote, unquote
 
 import yaml
 from langgraph.graph import END, StateGraph
@@ -352,18 +353,86 @@ def _parse_sources(section: str) -> list[Source]:
             continue
         if not stripped.startswith("- "):
             raise ReportParseError(f"expected source bullet item, got: {stripped}")
-        match = re.fullmatch(r"\[([^\]]+)\]\(([^)]+)\)", stripped[2:].strip())
-        if match is None:
+        link = _parse_markdown_link(stripped[2:].strip())
+        if link is None:
             raise ReportParseError(f"source item must be a markdown link: {stripped[2:].strip()}")
-        title, url = match.groups()
+        title, url = link
         sources.append(Source(title=title, url=url))
     return sources
 
 
+def _parse_markdown_link(value: str) -> tuple[str, str] | None:
+    links = _markdown_links(value)
+    if len(links) != 1:
+        return None
+    start, end, title, url = links[0]
+    if start != 0 or end != len(value):
+        return None
+    return title, url
+
+
+def _markdown_links(value: str) -> list[tuple[int, int, str, str]]:
+    links: list[tuple[int, int, str, str]] = []
+    index = 0
+    while index < len(value):
+        if value[index] != "[":
+            index += 1
+            continue
+
+        label_end = _find_unescaped(value, "]", index + 1)
+        if label_end is None or label_end + 1 >= len(value) or value[label_end + 1] != "(":
+            index += 1
+            continue
+
+        url_end = _find_unescaped(value, ")", label_end + 2)
+        if url_end is None:
+            index += 1
+            continue
+
+        title = _unescape_link_text(value[index + 1 : label_end])
+        url = unquote(value[label_end + 2 : url_end])
+        links.append((index, url_end + 1, title, url))
+        index = url_end + 1
+    return links
+
+
+def _find_unescaped(value: str, char: str, start: int) -> int | None:
+    escaped = False
+    for index in range(start, len(value)):
+        if escaped:
+            escaped = False
+            continue
+        if value[index] == "\\":
+            escaped = True
+            continue
+        if value[index] == char:
+            return index
+    return None
+
+
+def _unescape_link_text(value: str) -> str:
+    output = []
+    escaped = False
+    for char in value:
+        if escaped:
+            output.append(char)
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        else:
+            output.append(char)
+    if escaped:
+        output.append("\\")
+    return "".join(output)
+
+
 def _extract_links(value: str) -> tuple[str, list[str]]:
-    urls = re.findall(r"\[[^\]]*\]\(([^)]+)\)", value)
-    text = re.sub(r"\s*\[[^\]]*\]\([^)]+\)", "", value).strip()
-    return text, urls
+    links = _markdown_links(value)
+    urls = [url for _, _, _, url in links]
+    text = value
+    for start, end, _, _ in reversed(links):
+        text = f"{text[:start].rstrip()} {text[end:].lstrip()}"
+    return text.strip(), urls
 
 
 def _with_urls(text: str, urls: list[str]) -> str:
@@ -380,10 +449,18 @@ def _single_line(value: str) -> str:
     return " ".join(value.split())
 
 
+def _escape_link_text(value: str) -> str:
+    return _single_line(value).replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+
+
+def _escape_link_url(value: str) -> str:
+    return quote(_single_line(value), safe="%/:?#[]@!$&'*,;=+~")
+
+
 def _bullets(items: Iterable[tuple[str, list[str]]]) -> list[str]:
     rows = []
     for text, urls in items:
-        suffix = "" if not urls else " " + " ".join(f"[{index + 1}]({url})" for index, url in enumerate(urls))
+        suffix = "" if not urls else " " + " ".join(f"[{index + 1}]({_escape_link_url(url)})" for index, url in enumerate(urls))
         rows.append(f"- {_single_line(text)}{suffix}")
     return rows or ["- None"]
 
@@ -393,7 +470,7 @@ def _plain_bullets(items: list[str]) -> list[str]:
 
 
 def _source_lines(sources: list[Source]) -> list[str]:
-    return [f"- [{source.title}]({source.url})" for source in sources] or ["- None"]
+    return [f"- [{_escape_link_text(source.title)}]({_escape_link_url(str(source.url))})" for source in sources] or ["- None"]
 
 
 def _slugify(value: str) -> str:

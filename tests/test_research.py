@@ -203,6 +203,31 @@ def test_rendered_report_with_multiline_bullet_text_round_trips() -> None:
     assert parsed.errors == ["warning line one warning line two"]
 
 
+def test_rendered_report_with_markdown_link_delimiters_round_trips() -> None:
+    url = "https://example.com/a_(b)?q=x y"
+    output = ResearchOutput(
+        metadata=ReportMetadata(topic="LangGraph", model="fake-model", search_provider="fake"),
+        summary="LangGraph uses stateful graph execution.",
+        findings=[Finding(summary="Source with parenthesized URL", source_urls=[url])],
+        entities=[EntityMention(name="LangGraph", source_urls=[url])],
+        claims=[Claim(text="LangGraph supports stateful agents", source_urls=[url])],
+        contradictions=[],
+        sources=[Source(title="RFC [draft] \\ notes", url=url)],
+        errors=[],
+    )
+
+    report = render_report(output)
+    parsed = parse_report(report)
+
+    assert "RFC \\[draft\\] \\\\ notes" in report
+    assert "https://example.com/a_%28b%29?q=x%20y" in report
+    assert parsed.findings[0].source_urls == [url]
+    assert parsed.entities[0].source_urls == [url]
+    assert parsed.claims[0].source_urls == [url]
+    assert parsed.sources[0].title == "RFC [draft] \\ notes"
+    assert str(parsed.sources[0].url) == url
+
+
 def test_parse_report_rejects_malformed_reports_with_actionable_errors() -> None:
     with pytest.raises(ReportParseError, match="frontmatter"):
         parse_report("# not a report\n")
