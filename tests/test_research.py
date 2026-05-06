@@ -1,12 +1,20 @@
 from pathlib import Path
 
+import pytest
 import yaml
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
 from deepwiki.config import load_config
-from deepwiki.models import Source
+from deepwiki.models import Claim, Contradiction, EntityMention, Finding, ReportMetadata, ResearchOutput, Source
 from deepwiki.providers import FakeSearchTool
-from deepwiki.research import compile_research_graph, render_report, run_research
+from deepwiki.research import (
+    ReportParseError,
+    compile_research_graph,
+    parse_report,
+    parse_report_file,
+    render_report,
+    run_research,
+)
 
 
 class CapturingModel:
@@ -139,3 +147,66 @@ def test_render_report_includes_errors(tmp_path: Path, monkeypatch) -> None:
 
     assert "## Errors" in report
     assert "- example warning" in report
+
+
+def test_parse_report_extracts_sync_sections(tmp_path: Path) -> None:
+    output = ResearchOutput(
+        metadata=ReportMetadata(topic="LangGraph", model="fake-model", search_provider="fake"),
+        summary="LangGraph uses stateful graph execution.",
+        findings=[Finding(summary="LangGraph docs: Stateful graphs", source_urls=["https://example.com/langgraph"])],
+        entities=[EntityMention(name="LangGraph", source_urls=["https://example.com/langgraph"])],
+        claims=[Claim(text="LangGraph supports stateful agents", source_urls=["https://example.com/langgraph"])],
+        contradictions=[Contradiction(summary="No contradictions found", source_urls=[])],
+        sources=[Source(title="LangGraph docs", url="https://example.com/langgraph")],
+        errors=["non-fatal warning"],
+    )
+    report = render_report(output)
+    report_path = tmp_path / "langgraph.md"
+    report_path.write_text(report, encoding="utf-8")
+
+    parsed = parse_report_file(report_path)
+
+    assert parsed.metadata.topic == "LangGraph"
+    assert parsed.metadata.model == "fake-model"
+    assert parsed.metadata.search_provider == "fake"
+    assert parsed.summary == "LangGraph uses stateful graph execution."
+    assert parsed.findings[0].summary == "LangGraph docs: Stateful graphs"
+    assert parsed.findings[0].source_urls == ["https://example.com/langgraph"]
+    assert parsed.entities[0].name == "LangGraph"
+    assert parsed.claims[0].text == "LangGraph supports stateful agents"
+    assert parsed.contradictions[0].summary == "No contradictions found"
+    assert parsed.sources[0].title == "LangGraph docs"
+    assert str(parsed.sources[0].url) == "https://example.com/langgraph"
+    assert parsed.errors == ["non-fatal warning"]
+
+
+def test_parse_report_rejects_malformed_reports_with_actionable_errors() -> None:
+    with pytest.raises(ReportParseError, match="frontmatter"):
+        parse_report("# not a report\n")
+
+    report = "---\ntopic: LangGraph\ncreated_at: 2026-01-01T00:00:00+00:00\nmodel: fake\n---\n## Summary\nOk\n"
+    with pytest.raises(ReportParseError, match="search_provider"):
+        parse_report(report)
+
+    report = (
+        "---\n"
+        "topic: LangGraph\n"
+        "created_at: 2026-01-01T00:00:00+00:00\n"
+        "model: fake\n"
+        "search_provider: fake\n"
+        "---\n"
+        "## Summary\nOk\n"
+    )
+    with pytest.raises(ReportParseError, match="Findings"):
+        parse_report(report)
+
+
+def test_parse_report_fixture_for_downstream_sync() -> None:
+    fixture = Path(__file__).parent / "fixtures" / "reports" / "langgraph.md"
+
+    parsed = parse_report_file(fixture)
+
+    assert parsed.metadata.topic == "LangGraph"
+    assert parsed.entities[0].name == "LangGraph"
+    assert parsed.claims[0].text == "LangGraph supports stateful agents"
+    assert parsed.sources[0].title == "LangGraph docs"
