@@ -156,7 +156,10 @@ def _preview_node(state: SyncGraphState) -> SyncGraphState:
 def _rewrite_pages_node(state: SyncGraphState) -> SyncGraphState:
     changes = [_change_for_route(route) for route in state["route_plan"].touched_pages]
     if state.get("allow_new_pages"):
-        changes.extend(_new_page_change(candidate.entity, state["wiki_path"]) for candidate in state["route_plan"].unmatched_entities)
+        changes.extend(
+            _new_page_change(candidate.entity, state["wiki_path"], state["report"])
+            for candidate in state["route_plan"].unmatched_entities
+        )
     return {"page_changes": changes}
 
 
@@ -192,11 +195,15 @@ def _apply_node(state: SyncGraphState) -> SyncGraphState:
         change.path.parent.mkdir(parents=True, exist_ok=True)
         change.path.write_text(change.after, encoding="utf-8")
         applied.append(change.path)
+    index_path = _append_index_entries(state["wiki_path"], state.get("page_changes", []))
+    if index_path is not None:
+        applied.append(index_path)
     log_path = _append_log_entry(
         state["wiki_path"],
         report_path=state["report_path"],
         route_plan=state["route_plan"],
         report=state["report"],
+        page_changes=state.get("page_changes", []),
     )
     applied.append(log_path)
     return {"applied_paths": applied}
@@ -214,6 +221,7 @@ def _append_log_entry(
     report_path: Path,
     route_plan: WikiRoutePlan,
     report: ResearchOutput,
+    page_changes: list[PageChange] | None = None,
 ) -> Path:
     """Append an audit entry for an applied sync and return the log path."""
 
@@ -222,7 +230,10 @@ def _append_log_entry(
     if not log_path.exists():
         log_path.write_text("# Log\n", encoding="utf-8")
 
-    touched_pages = [_display_path(route.page.path, wiki_path) for route in route_plan.touched_pages]
+    if page_changes is None:
+        touched_pages = [_display_path(route.page.path, wiki_path) for route in route_plan.touched_pages]
+    else:
+        touched_pages = _dedupe_strings([_display_path(change.path, wiki_path) for change in page_changes])
     unresolved = [item.summary for item in report.contradictions]
     lines = [
         "",
@@ -252,12 +263,104 @@ def rewrite_page(markdown: str, *, claims: tuple[Claim, ...], sources: tuple[Sou
     return text
 
 
-def _new_page_change(entity: EntityMention, wiki_path: Path) -> PageChange:
+def _new_page_change(entity: EntityMention, wiki_path: Path, report: ResearchOutput) -> PageChange:
     path = _available_page_path(wiki_path, entity.name)
     title = entity.name.strip()
-    frontmatter = yaml.safe_dump({"title": title}, sort_keys=False).strip()
-    after = f"---\n{frontmatter}\n---\n\n# {title}\n\n## Summary\n\n## Claims\n\n## Sources\n"
-    return PageChange(path=path, before="", after=after, is_new=True)
+    claims = tuple(_claims_for_entity(entity, report.claims))
+    sources = tuple(_sources_for_entity(entity, claims, report.sources))
+    frontmatter_data: dict[str, object] = {"title": title}
+    if entity.aliases:
+        frontmatter_data["aliases"] = entity.aliases
+    frontmatter = yaml.safe_dump(frontmatter_data, sort_keys=False).strip()
+    claim_lines = "\n".join(_claim_line(claim) for claim in claims)
+    source_lines = "\n".join(_source_line(source) for source in sources)
+    after = (
+        f"---\n{frontmatter}\n---\n\n"
+        f"# {title}\n\n"
+        "## Summary\n\n"
+        "## Claims\n"
+        f"{claim_lines + chr(10) if claim_lines else ''}\n"
+        "## Sources\n"
+        f"{source_lines + chr(10) if source_lines else ''}"
+    )
+    return PageChange(path=path, before="", after=after, claims=claims, sources=sources, is_new=True)
+
+
+def _append_index_entries(wiki_path: Path, page_changes: list[PageChange]) -> Path | None:
+    new_changes = [change for change in page_changes if change.is_new]
+    if not new_changes:
+        return None
+
+    index_path = wiki_path / "Index.md"
+    if index_path.exists():
+        text = index_path.read_text(encoding="utf-8")
+    else:
+        text = "# Index\n\n## Pages\n"
+
+    entries: list[str] = []
+    wiki_root = wiki_path.resolve()
+    for change in new_changes:
+        page = parse_page(change.path, wiki_root=wiki_root)
+        rel_path = _display_path(change.path, wiki_path)
+        if f"]({rel_path})" in text or any(f"]({rel_path})" in entry for entry in entries):
+            continue
+        alias_suffix = "" if not page.aliases else f" aliases: {', '.join(page.aliases)}"
+        entries.append(f"- [{page.title}]({rel_path}){alias_suffix}")
+
+    if not entries:
+        return None
+
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    index_path.write_text(text.rstrip() + "\n" + "\n".join(entries) + "\n", encoding="utf-8")
+    return index_path
+
+
+def _claims_for_entity(entity: EntityMention, claims: list[Claim]) -> list[Claim]:
+    names = [entity.name, *entity.aliases]
+    normalized_names = [_normalize_text(name) for name in names if _normalize_text(name)]
+    entity_urls = set(entity.source_urls)
+    matched: list[Claim] = []
+    for claim in claims:
+        normalized_subject = _normalize_text(claim.subject)
+        normalized_claim = _normalize_text(claim.text)
+        if normalized_subject and normalized_subject in normalized_names:
+            matched.append(claim)
+        elif any(_contains_normalized_phrase(normalized_claim, name) for name in normalized_names):
+            matched.append(claim)
+        elif entity_urls and entity_urls.intersection(claim.source_urls):
+            matched.append(claim)
+    return _dedupe_claims(matched)
+
+
+def _sources_for_entity(entity: EntityMention, claims: tuple[Claim, ...], sources: list[Source]) -> list[Source]:
+    sources_by_url = {str(source.url): source for source in sources}
+    urls = [*entity.source_urls]
+    for claim in claims:
+        urls.extend(claim.source_urls)
+    return _sources_for_urls(urls, sources_by_url)
+
+
+def _sources_for_urls(urls: list[str], sources_by_url: dict[str, Source]) -> list[Source]:
+    seen: set[str] = set()
+    sources: list[Source] = []
+    for url in urls:
+        if url in seen:
+            continue
+        seen.add(url)
+        sources.append(sources_by_url.get(url) or Source(title=url, url=url))
+    return sources
+
+
+def _dedupe_claims(claims: list[Claim]) -> list[Claim]:
+    seen: set[tuple[str, str]] = set()
+    result: list[Claim] = []
+    for claim in claims:
+        key = (claim.text, claim.subject)
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(claim)
+    return result
 
 
 def _require_wiki_sections(markdown: str, path: Path) -> None:
@@ -319,6 +422,24 @@ def _links(urls: list[str]) -> str:
     if not urls:
         return ""
     return " " + " ".join(f"[{index + 1}]({url})" for index, url in enumerate(urls))
+
+
+def _normalize_text(value: str) -> str:
+    import re
+
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", value.lower()).split())
+
+
+def _contains_normalized_phrase(normalized_text: str, normalized_phrase: str) -> bool:
+    import re
+
+    if len(normalized_phrase) < 3:
+        return False
+    return re.search(rf"(?<!\S){re.escape(normalized_phrase)}(?!\S)", normalized_text) is not None
+
+
+def _dedupe_strings(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(value for value in values if value))
 
 
 def _display_path(path: Path, root: Path) -> str:

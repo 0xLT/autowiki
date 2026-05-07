@@ -13,7 +13,7 @@ Core commands:
 - `deepwiki init`
 - `deepwiki doctor`
 - `deepwiki research "topic"`
-- `deepwiki sync REPORT`
+- `deepwiki sync [REPORT]`
 
 ## Development commands
 

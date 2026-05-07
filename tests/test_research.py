@@ -61,6 +61,31 @@ def test_research_graph_compiles_and_runs_with_fake_providers() -> None:
     assert result.get("errors", []) == []
 
 
+def test_research_graph_reports_agent_progress() -> None:
+    model = FakeListChatModel(responses=["Synthesized summary."])
+    search = FakeSearchTool(
+        [Source(title="LangGraph docs", url="https://example.com/langgraph", content="Stateful graphs")]
+    )
+    progress: list[str] = []
+
+    compile_research_graph(model, search, progress=progress.append).invoke({"topic": "LangGraph"})
+
+    assert progress == [
+        "research: landscape agent started",
+        "research: landscape agent finished",
+        "research: pinpoint agent started",
+        "research: pinpoint agent finished",
+        "research: contradiction agent started",
+        "research: contradiction agent finished",
+        "research: recency agent started",
+        "research: recency agent finished",
+        "research: synthesis agent started",
+        "research: synthesis agent finished",
+        "research: curation agent started",
+        "research: curation agent finished",
+    ]
+
+
 def test_synthesis_prompt_includes_accumulated_evidence() -> None:
     model = CapturingModel("evidence summary")
     search = FakeSearchTool(
@@ -70,13 +95,38 @@ def test_synthesis_prompt_includes_accumulated_evidence() -> None:
     result = compile_research_graph(model, search).invoke({"topic": "LangGraph"})
 
     assert result["summary"] == "evidence summary"
-    assert len(model.prompts) == 1
+    assert len(model.prompts) == 2
     prompt = model.prompts[0]
     assert "Use only the evidence below" in prompt
     assert "LangGraph docs: Stateful graphs" in prompt
     assert "https://example.com/langgraph" in prompt
     assert "Claims:" in prompt
     assert "Sources:" in prompt
+    assert "canonical wiki entities" in model.prompts[1]
+
+
+def test_research_graph_uses_structured_model_curation_for_wiki_entities() -> None:
+    model = FakeListChatModel(
+        responses=[
+            "Hermes Agent is useful for persistent workflows.",
+            (
+                '{"entities":[{"name":"Hermes Agent","kind":"project",'
+                '"aliases":["hermes agent os proven workflows/usecases"],'
+                '"source_urls":["https://example.com/hermes"]}],'
+                '"claims":[{"text":"Hermes Agent supports persistent workflows.",'
+                '"subject":"Hermes Agent","source_urls":["https://example.com/hermes"]}]}'
+            ),
+        ]
+    )
+    search = FakeSearchTool(
+        [Source(title="Hermes docs", url="https://example.com/hermes", content="Persistent workflows")]
+    )
+
+    result = compile_research_graph(model, search).invoke({"topic": "hermes agent os proven workflows/usecases"})
+
+    assert result["curated_entities"][0].name == "Hermes Agent"
+    assert result["curated_entities"][0].aliases == ["hermes agent os proven workflows/usecases"]
+    assert result["curated_claims"][0].subject == "Hermes Agent"
 
 
 def test_research_run_writes_structured_report_with_fake_providers(tmp_path: Path, monkeypatch) -> None:

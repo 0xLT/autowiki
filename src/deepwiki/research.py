@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +9,17 @@ from typing import Any, Callable, Mapping
 from urllib.parse import quote, unquote
 
 import yaml
+from langchain_core._api.deprecation import LangChainPendingDeprecationWarning
+from langchain_core.output_parsers import PydanticOutputParser
+from pydantic import BaseModel, Field
+
+warnings.filterwarnings(
+    "ignore",
+    message=r"The default value of `allowed_objects` will change in a future version\..*",
+    category=LangChainPendingDeprecationWarning,
+    module=r"langgraph\.cache\.base",
+)
+
 from langgraph.graph import END, StateGraph
 
 from deepwiki.config import DeepwikiConfig
@@ -31,6 +43,18 @@ PINPOINT_PROMPT = "Find precise facts and named entities for: {topic}"
 CONTRADICTION_PROMPT = "Look for conflicting claims about: {topic}"
 RECENCY_PROMPT = "Find recent developments for: {topic}"
 SYNTHESIS_PROMPT = "Synthesize a cited research report for: {topic}"
+CURATION_PROMPT = "Curate canonical wiki entities and source-backed claims for: {topic}"
+ProgressCallback = Callable[[str], None]
+
+
+class ResearchCuration(BaseModel):
+    """Model-curated wiki integration data parsed from structured output."""
+
+    entities: list[EntityMention] = Field(default_factory=list)
+    claims: list[Claim] = Field(default_factory=list)
+
+
+CURATION_PARSER = PydanticOutputParser(pydantic_object=ResearchCuration)
 
 
 class ResearchGraphError(RuntimeError):
@@ -48,21 +72,37 @@ class ResearchRunResult:
     output: ResearchOutput
 
 
-def compile_research_graph(model: Any, search_tool: Any) -> Any:
+def compile_research_graph(
+    model: Any,
+    search_tool: Any,
+    *,
+    progress: ProgressCallback | None = None,
+) -> Any:
     """Compile the MVP LangGraph research graph."""
 
     graph = StateGraph(ResearchGraphState)
-    graph.add_node("landscape", _safe_node("landscape", _search_node(search_tool, LANDSCAPE_PROMPT)))
-    graph.add_node("pinpoint", _safe_node("pinpoint", _search_node(search_tool, PINPOINT_PROMPT)))
-    graph.add_node("contradiction", _safe_node("contradiction", _contradiction_node))
-    graph.add_node("recency", _safe_node("recency", _search_node(search_tool, RECENCY_PROMPT)))
-    graph.add_node("synthesis", _safe_node("synthesis", _synthesis_node(model)))
+    graph.add_node(
+        "landscape",
+        _safe_node("landscape", _search_node(search_tool, LANDSCAPE_PROMPT), progress),
+    )
+    graph.add_node(
+        "pinpoint",
+        _safe_node("pinpoint", _search_node(search_tool, PINPOINT_PROMPT), progress),
+    )
+    graph.add_node("contradiction", _safe_node("contradiction", _contradiction_node, progress))
+    graph.add_node(
+        "recency",
+        _safe_node("recency", _search_node(search_tool, RECENCY_PROMPT), progress),
+    )
+    graph.add_node("synthesis", _safe_node("synthesis", _synthesis_node(model), progress))
+    graph.add_node("curation", _safe_node("curation", _curation_node(model), progress))
     graph.set_entry_point("landscape")
     graph.add_edge("landscape", "pinpoint")
     graph.add_edge("pinpoint", "contradiction")
     graph.add_edge("contradiction", "recency")
     graph.add_edge("recency", "synthesis")
-    graph.add_edge("synthesis", END)
+    graph.add_edge("synthesis", "curation")
+    graph.add_edge("curation", END)
     return graph.compile()
 
 
@@ -71,6 +111,8 @@ def run_research(
     config: DeepwikiConfig,
     root: Path,
     env: Mapping[str, str] | None = None,
+    *,
+    progress: ProgressCallback | None = None,
 ) -> ResearchRunResult:
     """Run research and write a markdown report into the configured reports path."""
 
@@ -81,7 +123,7 @@ def run_research(
     try:
         model = create_chat_model(config, env)
         search_tool = create_search_tool(config, env)
-        graph = compile_research_graph(model, search_tool)
+        graph = compile_research_graph(model, search_tool, progress=progress)
         state = graph.invoke(
             empty_research_state(
                 clean_topic,
@@ -100,14 +142,24 @@ def run_research(
 def _safe_node(
     name: str,
     node: Callable[[ResearchGraphState], ResearchGraphState],
+    progress: ProgressCallback | None = None,
 ) -> Callable[[ResearchGraphState], ResearchGraphState]:
     def wrapped(state: ResearchGraphState) -> ResearchGraphState:
+        _emit_agent_progress(progress, name, "started")
         try:
-            return node(state)
+            result = node(state)
         except Exception as exc:  # pragma: no cover - exercised through graph tests
+            _emit_agent_progress(progress, name, "failed")
             return {"errors": [f"{name} failed: {exc}"]}
+        _emit_agent_progress(progress, name, "finished")
+        return result
 
     return wrapped
+
+
+def _emit_agent_progress(progress: ProgressCallback | None, name: str, event: str) -> None:
+    if progress is not None:
+        progress(f"research: {name} agent {event}")
 
 
 def _search_node(search_tool: Any, prompt: str) -> Callable[[ResearchGraphState], ResearchGraphState]:
@@ -201,6 +253,88 @@ def _synthesis_prompt(state: ResearchGraphState) -> str | None:
         *_numbered([f"{source.title}: {source.url}" for source in sources]),
     ]
     return "\n".join(lines)
+
+
+def _curation_node(model: Any) -> Callable[[ResearchGraphState], ResearchGraphState]:
+    def run(state: ResearchGraphState) -> ResearchGraphState:
+        prompt = _curation_prompt(state)
+        if prompt is None:
+            return {}
+
+        try:
+            response = model.invoke(prompt)
+            content = str(getattr(response, "content", response)).strip()
+            curation = CURATION_PARSER.parse(content)
+        except Exception:
+            return {}
+
+        result: ResearchGraphState = {}
+        entities = _dedupe_entities(curation.entities)
+        if entities:
+            result["curated_entities"] = entities
+        if curation.claims:
+            result["curated_claims"] = curation.claims
+        return result
+
+    return run
+
+
+def _curation_prompt(state: ResearchGraphState) -> str | None:
+    findings = state.get("findings", [])
+    claims = state.get("claims", [])
+    sources = state.get("sources", [])
+    if not findings and not claims and not sources:
+        return None
+
+    lines = [
+        CURATION_PROMPT.format(topic=state["topic"]),
+        "",
+        "Return canonical wiki entities, not raw query strings.",
+        "Prefer durable concepts, products, people, organizations, and named workflows.",
+        "Use aliases for raw topic wording or alternate names that should route to the same page.",
+        "Keep every claim source-backed and set each claim subject to a returned entity name.",
+        "",
+        CURATION_PARSER.get_format_instructions(),
+        "",
+        "Current summary:",
+        state.get("summary") or "None",
+        "",
+        "Raw entities:",
+        *_numbered([_with_urls(entity.name, entity.source_urls) for entity in state.get("entities", [])]),
+        "",
+        "Findings:",
+        *_numbered([_with_urls(finding.summary, finding.source_urls) for finding in findings]),
+        "",
+        "Claims:",
+        *_numbered([_with_urls(claim.text, claim.source_urls) for claim in claims]),
+        "",
+        "Sources:",
+        *_numbered([f"{source.title}: {source.url}" for source in sources]),
+    ]
+    return "\n".join(lines)
+
+
+def _dedupe_entities(entities: list[EntityMention]) -> list[EntityMention]:
+    merged: dict[str, EntityMention] = {}
+    for entity in entities:
+        key = _normalize_entity_key(entity.name)
+        if not key:
+            continue
+        existing = merged.get(key)
+        if existing is None:
+            merged[key] = entity
+            continue
+        existing.aliases = _dedupe_strings([*existing.aliases, *entity.aliases])
+        existing.source_urls = _dedupe_strings([*existing.source_urls, *entity.source_urls])
+    return list(merged.values())
+
+
+def _normalize_entity_key(value: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", value.lower()).split())
+
+
+def _dedupe_strings(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(value for value in values if value))
 
 
 def _finding_summary(source: Source) -> str:

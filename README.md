@@ -121,9 +121,16 @@ uv run deepwiki research "LangGraph"
 
 The command writes a report under the configured reports directory and prints counts for sources, findings, and warnings.
 
-## Sync a report into the wiki
+## Sync reports into the wiki
 
 Dry-run is the default and modifies no files:
+
+```bash
+uv run deepwiki sync
+```
+
+With no report argument, `sync` previews every markdown report in the configured reports directory.
+You can still sync a single report explicitly:
 
 ```bash
 uv run deepwiki sync reports/langgraph.md
@@ -150,6 +157,15 @@ Allow new pages only when you want unmatched entities to become wiki pages:
 uv run deepwiki sync reports/langgraph.md --apply --new-pages
 ```
 
+For a blank or mostly blank wiki, this is the normal first integration command:
+
+```bash
+uv run deepwiki sync --apply --new-pages
+```
+
+Apply mode creates the new page, appends source-backed claims and sources, updates
+`wiki/Index.md`, and appends an audit entry to `wiki/Log.md`.
+
 ## Research and sync fast path
 
 Run research, then immediately preview the sync:
@@ -165,6 +181,11 @@ uv run deepwiki research "LangGraph" --sync --apply
 ```
 
 `--apply` implies `--sync` for the research command.
+Add `--new-pages` when you want the research command to create wiki pages for unmatched entities:
+
+```bash
+uv run deepwiki research "LangGraph" --sync --apply --new-pages
+```
 
 ## Safety model
 
@@ -173,6 +194,7 @@ uv run deepwiki research "LangGraph" --sync --apply
 - `sync` is dry-run by default.
 - File mutation requires `--apply`.
 - Creating new wiki pages requires `--new-pages`.
+- New page creation updates `wiki/Index.md`.
 - Reports without the required structured sections are rejected.
 - Existing page rewrites must preserve required `Summary`, `Claims`, and `Sources` sections.
 - Unexpected page renames are rejected.
