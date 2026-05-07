@@ -3,6 +3,7 @@ name = "deepwiki"
 version = "0.1.0"
 description = "LangChain/LangGraph CLI for researching topics and safely syncing findings into a local wiki."
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
     "langchain>=1.2,<2",
