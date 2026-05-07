@@ -83,7 +83,7 @@ def test_missing_sources_section_is_rejected(tmp_path: Path) -> None:
     page = wiki / "LangGraph.md"
     page.write_text(page.read_text(encoding="utf-8").replace("\n## Sources\n", "\n"), encoding="utf-8")
 
-    with pytest.raises(SyncError, match="missing required section\(s\): Sources"):
+    with pytest.raises(SyncError, match=r"missing required section\(s\): Sources"):
         run_sync(report, wiki, apply=True)
 
 
@@ -105,9 +105,31 @@ def test_new_pages_require_explicit_flag(tmp_path: Path) -> None:
     result = run_sync(report, wiki, apply=True, allow_new_pages=True)
 
     new_page = wiki / "Other-Framework.md"
-    assert {path.name for path in result.applied_paths} == {"Other-Framework.md", "Log.md"}
+    assert {path.name for path in result.applied_paths} == {"Other-Framework.md", "Index.md", "Log.md"}
     assert new_page.exists()
-    assert "# Other Framework" in new_page.read_text(encoding="utf-8")
+    text = new_page.read_text(encoding="utf-8")
+    assert "# Other Framework" in text
+    assert "- Other Framework supports stateful agents [1](https://example.com/langgraph)" in text
+    assert "- [Other Framework docs](https://example.com/langgraph)" in text
+    assert "- [Other Framework](Other-Framework.md)" in (wiki / "Index.md").read_text(encoding="utf-8")
+
+
+def test_new_page_creation_dedupes_repeated_unmatched_entities(tmp_path: Path) -> None:
+    wiki, report = copy_fixture_workspace(tmp_path)
+    output = parse_report_file(report)
+    output.metadata.topic = "Other Framework"
+    output.entities = [output.entities[0], output.entities[0], output.entities[0]]
+    for entity in output.entities:
+        entity.name = "Other Framework"
+    output.claims[0].subject = "Other Framework"
+    output.claims[0].text = "Other Framework supports stateful agents"
+    report.write_text(render_report(output), encoding="utf-8")
+
+    result = run_sync(report, wiki, apply=True, allow_new_pages=True)
+
+    assert len(result.preview.route_plan.unmatched_entities) == 1
+    assert {path.name for path in result.applied_paths} == {"Other-Framework.md", "Index.md", "Log.md"}
+    assert sorted(path.name for path in wiki.glob("Other-Framework*.md")) == ["Other-Framework.md"]
 
 
 def test_new_page_frontmatter_quotes_yaml_special_characters(tmp_path: Path) -> None:
@@ -121,7 +143,7 @@ def test_new_page_frontmatter_quotes_yaml_special_characters(tmp_path: Path) -> 
     result = run_sync(report, wiki, apply=True, allow_new_pages=True)
 
     new_page = wiki / "ACME-Framework.md"
-    assert {path.name for path in result.applied_paths} == {"ACME-Framework.md", "Log.md"}
+    assert {path.name for path in result.applied_paths} == {"ACME-Framework.md", "Index.md", "Log.md"}
     assert parse_page(new_page, wiki_root=wiki).title == "ACME: Framework"
 
 

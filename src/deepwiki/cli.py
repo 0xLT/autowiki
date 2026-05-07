@@ -5,7 +5,7 @@ import typer
 
 from deepwiki.config import init_workspace, load_config, load_env_file, run_doctor
 from deepwiki.research import ResearchGraphError, run_research
-from deepwiki.sync import SyncError, render_sync_result, run_sync
+from deepwiki.sync import SyncError, SyncResult, render_sync_result, run_sync
 
 app = typer.Typer(
     help="Research topics with LangChain/LangGraph and safely sync findings into a markdown wiki.",
@@ -54,15 +54,24 @@ def research(
     topic: str = typer.Argument(..., help="Topic to research."),
     sync: bool = typer.Option(False, "--sync", help="Run sync dry-run after research."),
     apply: bool = typer.Option(False, "--apply", help="Apply sync changes after research."),
+    new_pages: bool = typer.Option(False, "--new-pages", help="Allow sync to create pages for unmatched entities."),
 ) -> None:
     """Research a topic and write a markdown report."""
     if not topic.strip():
         raise typer.BadParameter("topic must not be empty")
     if apply and not sync:
         sync = True
+    if new_pages and not sync:
+        sync = True
     try:
         config = load_config(Path("config.yaml"))
-        result = run_research(topic, config, Path("."), {**load_env_file(Path(".env")), **os.environ})
+        result = run_research(
+            topic,
+            config,
+            Path("."),
+            {**load_env_file(Path(".env")), **os.environ},
+            progress=_echo_research_progress,
+        )
     except (FileNotFoundError, ValueError, ResearchGraphError) as exc:
         typer.echo(f"error: {exc}", err=True)
         raise typer.Exit(1) from exc
@@ -74,7 +83,7 @@ def research(
         typer.echo(f"warnings: {len(result.output.errors)}")
     if sync:
         try:
-            sync_result = run_sync(result.report_path, config.wiki_path, apply=apply)
+            sync_result = run_sync(result.report_path, config.wiki_path, apply=apply, allow_new_pages=new_pages)
         except SyncError as exc:
             typer.echo(f"error: {exc}", err=True)
             raise typer.Exit(1) from exc
@@ -83,14 +92,27 @@ def research(
 
 @app.command()
 def sync(
-    report: Path = typer.Argument(..., help="Report markdown file to sync."),
+    report: Path | None = typer.Argument(None, help="Report markdown file to sync. Defaults to all configured reports."),
     apply: bool = typer.Option(False, "--apply", help="Persist wiki changes. Defaults to dry-run."),
     new_pages: bool = typer.Option(False, "--new-pages", help="Allow creating pages for unmatched entities."),
-    wiki: Path = typer.Option(Path("wiki"), "--wiki", help="Wiki directory to update."),
+    wiki: Path | None = typer.Option(None, "--wiki", help="Wiki directory to update."),
 ) -> None:
     """Preview or apply report findings to the local wiki."""
+    if report is None:
+        try:
+            config = load_config(Path("config.yaml"))
+            results = [
+                run_sync(path, wiki or config.wiki_path, apply=apply, allow_new_pages=new_pages)
+                for path in _report_paths(config.reports_path)
+            ]
+        except (FileNotFoundError, ValueError, SyncError) as exc:
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(1) from exc
+        typer.echo(render_sync_results(results))
+        return
+
     try:
-        result = run_sync(report, wiki, apply=apply, allow_new_pages=new_pages)
+        result = run_sync(report, wiki or Path("wiki"), apply=apply, allow_new_pages=new_pages)
     except SyncError as exc:
         typer.echo(f"error: {exc}", err=True)
         raise typer.Exit(1) from exc
@@ -103,3 +125,23 @@ def require_langchain_imports() -> tuple[str, str]:
     import langgraph
 
     return langchain.__name__, langgraph.__name__
+
+
+def _echo_research_progress(message: str) -> None:
+    typer.echo(message, err=True)
+
+
+def _report_paths(reports_path: Path) -> list[Path]:
+    if not reports_path.is_dir():
+        raise FileNotFoundError(f"reports path is not a directory: {reports_path}")
+    return sorted(path for path in reports_path.glob("*.md") if path.is_file())
+
+
+def render_sync_results(results: list[SyncResult]) -> str:
+    lines = [f"reports: {len(results)}"]
+    if not results:
+        lines.append("no reports to sync")
+        return "\n".join(lines)
+    for result in results:
+        lines.extend(["", f"report: {result.report_path.as_posix()}", render_sync_result(result)])
+    return "\n".join(lines)

@@ -180,8 +180,27 @@ def route_report_to_wiki(report: ResearchOutput, wiki_path: Path, *, fuzzy_thres
             )
             for route in sorted(routes.values(), key=lambda item: item.page.path.as_posix())
         ),
-        unmatched_entities=tuple(unmatched),
+        unmatched_entities=tuple(_dedupe_unmatched_entities(unmatched)),
     )
+
+
+def _dedupe_unmatched_entities(candidates: list[EntityRouteCandidate]) -> list[EntityRouteCandidate]:
+    merged: dict[str, EntityRouteCandidate] = {}
+    for candidate in candidates:
+        key = normalize_title(candidate.entity.name)
+        if not key:
+            continue
+        existing = merged.get(key)
+        if existing is None:
+            merged[key] = candidate
+            continue
+        existing.entity.aliases = _dedupe_strings([*existing.entity.aliases, *candidate.entity.aliases])
+        existing.entity.source_urls = _dedupe_strings([*existing.entity.source_urls, *candidate.entity.source_urls])
+    return list(merged.values())
+
+
+def _dedupe_strings(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(value for value in values if value))
 
 
 def match_entity(
