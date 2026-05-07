@@ -287,9 +287,9 @@ def _new_page_change(entity: EntityMention, wiki_path: Path, report: ResearchOut
         f"# {title}\n\n"
         "## Summary\n\n"
         "## Claims\n"
-        f"{claim_lines + "\n" if claim_lines else ''}\n"
+        f"{claim_lines + chr(10) if claim_lines else ''}\n"
         "## Sources\n"
-        f"{source_lines + "\n" if source_lines else ''}"
+        f"{source_lines + chr(10) if source_lines else ''}"
     )
     return PageChange(path=path, before="", after=after, claims=claims, sources=sources, is_new=True)
 
