@@ -7,8 +7,16 @@ from pathlib import Path
 
 import yaml
 
-from deepwiki.models import Claim, EntityMention, Source
-from deepwiki.research import ResearchOutput
+from deepwiki.models import (
+    Claim,
+    EntityMention,
+    ResearchOutput,
+    Source,
+    _contains_normalized_phrase,
+    _dedupe_strings,
+    _sources_for_urls,
+    normalize_text,
+)
 
 
 class WikiParseError(ValueError):
@@ -187,7 +195,7 @@ def route_report_to_wiki(report: ResearchOutput, wiki_path: Path, *, fuzzy_thres
 def _dedupe_unmatched_entities(candidates: list[EntityRouteCandidate]) -> list[EntityRouteCandidate]:
     merged: dict[str, EntityRouteCandidate] = {}
     for candidate in candidates:
-        key = normalize_title(candidate.entity.name)
+        key = normalize_text(candidate.entity.name)
         if not key:
             continue
         existing = merged.get(key)
@@ -197,10 +205,6 @@ def _dedupe_unmatched_entities(candidates: list[EntityRouteCandidate]) -> list[E
         existing.entity.aliases = _dedupe_strings([*existing.entity.aliases, *candidate.entity.aliases])
         existing.entity.source_urls = _dedupe_strings([*existing.entity.source_urls, *candidate.entity.source_urls])
     return list(merged.values())
-
-
-def _dedupe_strings(values: list[str]) -> list[str]:
-    return list(dict.fromkeys(value for value in values if value))
 
 
 def match_entity(
@@ -226,12 +230,12 @@ def match_entity(
 
     normalized_matches: list[tuple[WikiPage, str]] = []
     for name in names:
-        normalized_name = normalize_title(name)
+        normalized_name = normalize_text(name)
         if not normalized_name:
             continue
         for page in pages:
             for candidate in (page.title, *page.aliases):
-                if normalized_name == normalize_title(candidate):
+                if normalized_name == normalize_text(candidate):
                     normalized_matches.append((page, candidate))
     normalized_match = _single_page_match(normalized_matches)
     if normalized_match is not None:
@@ -243,12 +247,12 @@ def match_entity(
 
     fuzzy_matches: list[tuple[float, WikiPage, str]] = []
     for name in names:
-        normalized_name = normalize_title(name)
+        normalized_name = normalize_text(name)
         if len(normalized_name) < 5:
             continue
         for page in pages:
             for candidate in (page.title, *page.aliases):
-                normalized_candidate = normalize_title(candidate)
+                normalized_candidate = normalize_text(candidate)
                 if abs(len(normalized_name) - len(normalized_candidate)) > 6:
                     continue
                 score = SequenceMatcher(None, normalized_name, normalized_candidate).ratio()
@@ -262,10 +266,6 @@ def match_entity(
     if fuzzy_match is None:
         return None
     return EntityMatch(entity=entity, page=fuzzy_match[0], match_kind="fuzzy", matched_text=fuzzy_match[1])
-
-
-def normalize_title(value: str) -> str:
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", value.lower()).split())
 
 
 @dataclass
@@ -324,27 +324,11 @@ def _page_for_claim(
         if match is not None:
             return match.page
 
-    normalized_claim = normalize_title(claim.text)
+    normalized_claim = normalize_text(claim.text)
     for match in matches:
         names = [match.entity.name, *match.entity.aliases, match.page.title, *match.page.aliases]
-        if any(_contains_normalized_phrase(normalized_claim, normalize_title(name)) for name in names):
+        if any(_contains_normalized_phrase(normalized_claim, normalize_text(name)) for name in names):
             return match.page
     return None
 
 
-def _contains_normalized_phrase(normalized_text: str, normalized_phrase: str) -> bool:
-    if len(normalized_phrase) < 3:
-        return False
-    return re.search(rf"(?<!\S){re.escape(normalized_phrase)}(?!\S)", normalized_text) is not None
-
-
-def _sources_for_urls(urls: list[str], sources_by_url: dict[str, Source]) -> list[Source]:
-    seen: set[str] = set()
-    sources: list[Source] = []
-    for url in urls:
-        if url in seen:
-            continue
-        seen.add(url)
-        source = sources_by_url.get(url) or Source(title=url, url=url)
-        sources.append(source)
-    return sources
