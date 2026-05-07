@@ -5,6 +5,7 @@ import typer
 
 from deepwiki.config import init_workspace, load_config, load_env_file, run_doctor
 from deepwiki.research import ResearchGraphError, run_research
+from deepwiki.sync import SyncError, render_sync_result, run_sync
 
 app = typer.Typer(
     help="Research topics with LangChain/LangGraph and safely sync findings into a markdown wiki.",
@@ -72,18 +73,28 @@ def research(
     if result.output.errors:
         typer.echo(f"warnings: {len(result.output.errors)}")
     if sync:
-        mode = "apply" if apply else "dry-run"
-        typer.echo(f"sync stub: {result.report_path.as_posix()} ({mode})")
+        try:
+            sync_result = run_sync(result.report_path, config.wiki_path, apply=apply)
+        except SyncError as exc:
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(1) from exc
+        typer.echo(render_sync_result(sync_result))
 
 
 @app.command()
 def sync(
     report: Path = typer.Argument(..., help="Report markdown file to sync."),
     apply: bool = typer.Option(False, "--apply", help="Persist wiki changes. Defaults to dry-run."),
+    new_pages: bool = typer.Option(False, "--new-pages", help="Allow creating pages for unmatched entities."),
+    wiki: Path = typer.Option(Path("wiki"), "--wiki", help="Wiki directory to update."),
 ) -> None:
     """Preview or apply report findings to the local wiki."""
-    mode = "apply" if apply else "dry-run"
-    typer.echo(f"sync stub: {report} ({mode})")
+    try:
+        result = run_sync(report, wiki, apply=apply, allow_new_pages=new_pages)
+    except SyncError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(render_sync_result(result))
 
 
 def require_langchain_imports() -> tuple[str, str]:
