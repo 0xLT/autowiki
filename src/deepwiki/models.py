@@ -103,6 +103,8 @@ class ResearchGraphState(TypedDict, total=False):
     findings: Annotated[list[Finding], append_items]
     entities: Annotated[list[EntityMention], append_items]
     claims: Annotated[list[Claim], append_items]
+    curated_entities: list[EntityMention]
+    curated_claims: list[Claim]
     contradictions: Annotated[list[Contradiction], append_items]
     errors: Annotated[list[str], append_items]
 
@@ -138,8 +140,8 @@ def state_to_research_output(state: ResearchGraphState) -> ResearchOutput:
         summary=state.get("summary", ""),
         sources=state.get("sources", []),
         findings=state.get("findings", []),
-        entities=state.get("entities", []),
-        claims=state.get("claims", []),
+        entities=state.get("curated_entities") or state.get("entities", []),
+        claims=state.get("curated_claims") or state.get("claims", []),
         contradictions=state.get("contradictions", []),
         errors=state.get("errors", []),
     )
