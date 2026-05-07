@@ -25,6 +25,12 @@ OPENAI_API_KEY=
 # Use this instead if provider.name is anthropic.
 ANTHROPIC_API_KEY=
 
+# Optional when provider.name is codex and Codex auth is not in ~/.codex.
+CODEX_HOME=
+
+# Optional when the Codex CLI binary is not named codex or is not on PATH.
+CODEX_BIN=
+
 # Required when search.provider is tavily in config.yaml.
 TAVILY_API_KEY=
 """

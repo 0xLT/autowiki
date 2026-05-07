@@ -63,6 +63,7 @@ Supported model providers:
 
 - `openai` requires `OPENAI_API_KEY`
 - `anthropic` requires `ANTHROPIC_API_KEY`
+- `codex` uses a local Codex CLI ChatGPT login and delegates model calls to `codex exec`
 - `fake` requires no key and is intended for tests/offline development
 
 Supported search providers:
@@ -76,6 +77,19 @@ Put keys in `.env` or export them in the shell:
 cp .env.example .env
 # edit .env and set OPENAI_API_KEY or ANTHROPIC_API_KEY, plus TAVILY_API_KEY
 ```
+
+To use a Codex subscription-backed login instead of manually managing an OpenAI API key:
+
+```yaml
+provider:
+  name: codex
+  model: gpt-5.5
+```
+
+Run `codex login` first. If your Codex auth directory is not `~/.codex`, set `CODEX_HOME`
+to the logged-in Codex home. DeepWiki validates the local OAuth cache, but Codex CLI owns
+token refresh and request execution. If the binary is not named `codex` or is not on `PATH`,
+set `CODEX_BIN`.
 
 ## Check setup with doctor
 

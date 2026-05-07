@@ -3,8 +3,10 @@ from __future__ import annotations
 import os
 from typing import Any, Mapping, Sequence
 
+from deepwiki.cli_models import CodexCliChatModel
 from deepwiki.config import DeepwikiConfig
 from deepwiki.models import Source
+from deepwiki.oauth import OAuthCredentialError, resolve_cli_oauth_credentials
 
 
 MODEL_ENV_BY_PROVIDER = {
@@ -14,11 +16,11 @@ MODEL_ENV_BY_PROVIDER = {
 SEARCH_ENV_BY_PROVIDER = {
     "tavily": "TAVILY_API_KEY",
 }
+SUPPORTED_MODEL_PROVIDERS = "openai, anthropic, codex, or fake"
 
 
 class ProviderConfigError(RuntimeError):
     """Raised when a configured model or search provider cannot be created."""
-
 
 
 class FakeSearchTool:
@@ -51,8 +53,8 @@ def _missing_env(name: str, env: Mapping[str, str]) -> bool:
 def create_chat_model(config: DeepwikiConfig, env: Mapping[str, str] | None = None) -> Any:
     """Instantiate the configured LangChain chat model.
 
-    Supports real OpenAI/Anthropic providers plus a fake provider for tests and
-    offline graph development.
+    Supports real OpenAI/Anthropic providers, Codex CLI OAuth credentials, and
+    a fake provider for tests and offline graph development.
     """
 
     values = _env(env)
@@ -67,11 +69,14 @@ def create_chat_model(config: DeepwikiConfig, env: Mapping[str, str] | None = No
         env_name = MODEL_ENV_BY_PROVIDER[provider]
         if _missing_env(env_name, values):
             raise ProviderConfigError(f"missing {env_name} for provider.name=openai")
+        return _create_openai_chat_model(config.provider_model, values[env_name])
+
+    if provider == "codex":
         try:
-            from langchain_openai import ChatOpenAI
-        except ImportError as exc:  # pragma: no cover - dependency is installed in normal envs
-            raise ProviderConfigError("install langchain-openai to use provider.name=openai") from exc
-        return ChatOpenAI(model=config.provider_model, api_key=values[env_name])
+            resolve_cli_oauth_credentials("codex", values)
+        except OAuthCredentialError as exc:
+            raise ProviderConfigError(str(exc)) from exc
+        return CodexCliChatModel(config.provider_model, values)
 
     if provider == "anthropic":
         env_name = MODEL_ENV_BY_PROVIDER[provider]
@@ -84,8 +89,18 @@ def create_chat_model(config: DeepwikiConfig, env: Mapping[str, str] | None = No
         return ChatAnthropic(model=config.provider_model, api_key=values[env_name])
 
     raise ProviderConfigError(
-        f"unsupported provider.name={config.provider_name!r}; expected openai, anthropic, or fake"
+        f"unsupported provider.name={config.provider_name!r}; expected {SUPPORTED_MODEL_PROVIDERS}"
     )
+
+
+def _create_openai_chat_model(model: str, api_key: str) -> Any:
+    try:
+        from langchain_openai import ChatOpenAI
+    except ImportError as exc:  # pragma: no cover - dependency is installed in normal envs
+        raise ProviderConfigError(
+            "install langchain-openai to use OpenAI-compatible model providers"
+        ) from exc
+    return ChatOpenAI(model=model, api_key=api_key)
 
 
 def create_search_tool(config: DeepwikiConfig, env: Mapping[str, str] | None = None) -> Any:

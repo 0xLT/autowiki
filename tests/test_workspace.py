@@ -137,3 +137,40 @@ def test_doctor_accepts_initialized_workspace_switched_to_fake_providers() -> No
         assert "OK model provider" in result.stdout
         assert "OK search provider" in result.stdout
         assert "Doctor passed: fake / gpt-4o-mini; search=fake" in result.stdout
+
+
+def test_doctor_accepts_codex_oauth_provider_without_manual_openai_key() -> None:
+    with runner.isolated_filesystem():
+        init_result = runner.invoke(app, ["init"])
+        assert init_result.exit_code == 0
+        codex_home = Path("codex-home")
+        codex_home.mkdir()
+        (codex_home / "auth.json").write_text(
+            '{'
+            '"auth_mode": "chatgpt",'
+            '"OPENAI_API_KEY": "",'
+            '"tokens": {"access_token": "redacted", "refresh_token": "redacted"}'
+            '}',
+            encoding="utf-8",
+        )
+        Path("config.yaml").write_text(
+            "wiki:\n"
+            "  path: wiki\n"
+            "reports:\n"
+            "  path: reports\n"
+            "provider:\n"
+            "  name: codex\n"
+            "  model: gpt-5.5\n"
+            "search:\n"
+            "  provider: fake\n"
+            "  max_results: 5\n",
+            encoding="utf-8",
+        )
+
+        result = runner.invoke(app, ["doctor"], env={"CODEX_HOME": str(codex_home)})
+
+        assert result.exit_code == 0
+        assert "MISSING OPENAI_API_KEY" not in result.stdout
+        assert "OK model provider" in result.stdout
+        assert "OK search provider" in result.stdout
+        assert "Doctor passed: codex / gpt-5.5; search=fake" in result.stdout
