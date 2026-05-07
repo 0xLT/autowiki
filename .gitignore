@@ -6,3 +6,8 @@ __pycache__/
 .mypy_cache/
 .env
 .DS_Store
+config.yaml
+reports/
+wiki/*.md
+wiki/**/*.md
+!wiki/SCHEMA.md
