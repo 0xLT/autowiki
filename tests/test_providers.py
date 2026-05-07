@@ -223,9 +223,11 @@ def test_codex_cli_model_invokes_codex_exec_with_last_message_output(
             commands[0][commands[0].index("--output-last-message") + 1],
             "-m",
             "gpt-5.5",
-            "Summarize evidence",
+            "-",
         ]
     ]
+    assert "Summarize evidence" not in commands[0]
+    assert run_kwargs[0]["input"] == "Summarize evidence"
     assert Path(run_kwargs[0]["cwd"]).name.startswith("deepwiki-codex-")
 
 
@@ -363,9 +365,10 @@ def test_claude_code_cli_model_invokes_claude_print_json(
             "dontAsk",
             "--model",
             "sonnet",
-            "Summarize evidence",
         ]
     ]
+    assert "Summarize evidence" not in commands[0]
+    assert run_kwargs[0]["input"] == "Summarize evidence"
     assert Path(run_kwargs[0]["cwd"]).name.startswith("deepwiki-claude-")
 
 

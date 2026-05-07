@@ -32,13 +32,14 @@ class CodexCliChatModel:
 
         with tempfile.TemporaryDirectory(prefix="deepwiki-codex-") as temp_dir:
             output_path = Path(temp_dir) / "last-message.txt"
-            command = self._command(clean_prompt, output_path)
+            command = self._command(output_path)
             try:
                 result = subprocess.run(
                     command,
                     check=False,
                     capture_output=True,
                     text=True,
+                    input=clean_prompt,
                     env=self.env,
                     cwd=temp_dir,
                 )
@@ -65,7 +66,7 @@ class CodexCliChatModel:
                 raise CliModelError("Codex CLI produced an empty response")
             return CliModelResponse(content=content)
 
-    def _command(self, prompt: str, output_path: Path) -> list[str]:
+    def _command(self, output_path: Path) -> list[str]:
         return [
             self.command,
             "exec",
@@ -82,7 +83,7 @@ class CodexCliChatModel:
             str(output_path),
             "-m",
             self.model,
-            prompt,
+            "-",
         ]
 
 
@@ -100,13 +101,14 @@ class ClaudeCodeCliChatModel:
             raise CliModelError("prompt must not be empty")
 
         with tempfile.TemporaryDirectory(prefix="deepwiki-claude-") as temp_dir:
-            command = self._command(clean_prompt)
+            command = self._command()
             try:
                 result = subprocess.run(
                     command,
                     check=False,
                     capture_output=True,
                     text=True,
+                    input=clean_prompt,
                     env=self.env,
                     cwd=temp_dir,
                 )
@@ -138,7 +140,7 @@ class ClaudeCodeCliChatModel:
                 raise CliModelError("Claude Code CLI produced an empty response")
             return CliModelResponse(content=content)
 
-    def _command(self, prompt: str) -> list[str]:
+    def _command(self) -> list[str]:
         return [
             self.command,
             "-p",
@@ -153,5 +155,4 @@ class ClaudeCodeCliChatModel:
             "dontAsk",
             "--model",
             self.model,
-            prompt,
         ]
