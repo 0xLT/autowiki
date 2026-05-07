@@ -3,7 +3,9 @@ from shutil import copytree
 
 import pytest
 
+from deepwiki.research import parse_report_file, render_report
 from deepwiki.sync import SyncError, compile_sync_graph, render_sync_result, run_sync
+from deepwiki.wiki import parse_page
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -97,3 +99,18 @@ def test_new_pages_require_explicit_flag(tmp_path: Path) -> None:
     assert result.applied_paths == (new_page,)
     assert new_page.exists()
     assert "# Other Framework" in new_page.read_text(encoding="utf-8")
+
+
+def test_new_page_frontmatter_quotes_yaml_special_characters(tmp_path: Path) -> None:
+    wiki, report = copy_fixture_workspace(tmp_path)
+    output = parse_report_file(report)
+    output.metadata.topic = "ACME: Framework"
+    output.entities[0].name = "ACME: Framework"
+    output.claims[0].text = "ACME: Framework supports stateful agents"
+    report.write_text(render_report(output), encoding="utf-8")
+
+    result = run_sync(report, wiki, apply=True, allow_new_pages=True)
+
+    new_page = wiki / "ACME-Framework.md"
+    assert result.applied_paths == (new_page,)
+    assert parse_page(new_page, wiki_root=wiki).title == "ACME: Framework"

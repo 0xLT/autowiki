@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict
 
+import yaml
 from langgraph.graph import END, StateGraph
 
 from deepwiki.models import Claim, EntityMention, ResearchOutput, Source
@@ -169,6 +170,8 @@ def _validate_node(state: SyncGraphState) -> SyncGraphState:
                 raise SyncError("new pages require --new-pages")
             if change.path.exists():
                 raise SyncError(f"new page already exists: {change.path}")
+            _parse_page_title_text(change.path, change.after, wiki_root=wiki_root)
+            _require_wiki_sections(change.after, change.path)
             continue
         if not change.path.exists():
             raise SyncError(f"routed page does not exist: {change.path}")
@@ -210,7 +213,8 @@ def rewrite_page(markdown: str, *, claims: tuple[Claim, ...], sources: tuple[Sou
 def _new_page_change(entity: EntityMention, wiki_path: Path) -> PageChange:
     path = _available_page_path(wiki_path, entity.name)
     title = entity.name.strip()
-    after = f"---\ntitle: {title}\n---\n\n# {title}\n\n## Summary\n\n## Claims\n\n## Sources\n"
+    frontmatter = yaml.safe_dump({"title": title}, sort_keys=False).strip()
+    after = f"---\n{frontmatter}\n---\n\n# {title}\n\n## Summary\n\n## Claims\n\n## Sources\n"
     return PageChange(path=path, before="", after=after, is_new=True)
 
 
