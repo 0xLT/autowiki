@@ -41,7 +41,7 @@ def test_command_stubs_run() -> None:
         )
         doctor_result = runner.invoke(app, ["doctor"])
         research_result = runner.invoke(app, ["research", "LangGraph"])
-        sync_result = runner.invoke(app, ["sync", "reports/example.md"])
+        sync_result = runner.invoke(app, ["sync", "reports/langgraph.md"])
 
     assert init_result.exit_code == 0
     assert "created: config.yaml" in init_result.stdout
@@ -52,7 +52,8 @@ def test_command_stubs_run() -> None:
     assert "sources: 0" in research_result.stdout
     assert "findings: 0" in research_result.stdout
     assert sync_result.exit_code == 0
-    assert sync_result.stdout == "sync stub: reports/example.md (dry-run)\n"
+    assert "mode: dry-run" in sync_result.stdout
+    assert "no files modified" in sync_result.stdout
 
 
 def test_langchain_and_langgraph_imports_work() -> None:
