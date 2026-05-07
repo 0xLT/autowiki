@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -191,6 +192,13 @@ def _apply_node(state: SyncGraphState) -> SyncGraphState:
         change.path.parent.mkdir(parents=True, exist_ok=True)
         change.path.write_text(change.after, encoding="utf-8")
         applied.append(change.path)
+    log_path = _append_log_entry(
+        state["wiki_path"],
+        report_path=state["report_path"],
+        route_plan=state["route_plan"],
+        report=state["report"],
+    )
+    applied.append(log_path)
     return {"applied_paths": applied}
 
 
@@ -198,6 +206,40 @@ def _change_for_route(route: PageRoute) -> PageChange:
     before = route.page.path.read_text(encoding="utf-8")
     after = rewrite_page(before, claims=route.claims, sources=route.sources, path=route.page.path)
     return PageChange(path=route.page.path, before=before, after=after, claims=route.claims, sources=route.sources)
+
+
+def _append_log_entry(
+    wiki_path: Path,
+    *,
+    report_path: Path,
+    route_plan: WikiRoutePlan,
+    report: ResearchOutput,
+) -> Path:
+    """Append an audit entry for an applied sync and return the log path."""
+
+    log_path = wiki_path / "Log.md"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    if not log_path.exists():
+        log_path.write_text("# Log\n", encoding="utf-8")
+
+    touched_pages = [_display_path(route.page.path, wiki_path) for route in route_plan.touched_pages]
+    unresolved = [item.summary for item in report.contradictions]
+    lines = [
+        "",
+        f"## Sync {datetime.now(timezone.utc).date().isoformat()}",
+        f"- report: {report_path.as_posix()}",
+        "- touched pages:",
+        *[f"  - {path}" for path in touched_pages],
+        "- unresolved contradictions:",
+        *[f"  - {summary}" for summary in unresolved],
+    ]
+    if not touched_pages:
+        lines.insert(lines.index("- unresolved contradictions:"), "  - None")
+    if not unresolved:
+        lines.append("  - None")
+    existing = log_path.read_text(encoding="utf-8").rstrip()
+    log_path.write_text(existing + "\n" + "\n".join(lines).lstrip("\n") + "\n", encoding="utf-8")
+    return log_path
 
 
 def rewrite_page(markdown: str, *, claims: tuple[Claim, ...], sources: tuple[Source, ...], path: Path) -> str:
