@@ -29,17 +29,36 @@ ANTHROPIC_API_KEY=
 TAVILY_API_KEY=
 """
 
-SCHEMA_TEMPLATE = """# deepwiki schema
+SCHEMA_TEMPLATE = """# DeepWiki local wiki schema
 
-Each wiki page should preserve these sections:
+This contract describes the local markdown wiki that DeepWiki reads when it builds a dry-run sync route plan. It is user data, not agent operating guidance.
 
-## Summary
+## Index.md
 
-## Claims
+List canonical wiki pages as markdown links with optional aliases:
 
-## Sources
+- [Canonical Title](RelativePage.md) aliases: Alias One, Alias Two
 
-Sync is conservative: dry-run is the default, durable writes require `--apply`, and new pages require explicit opt-in.
+Page paths must be relative and must not traverse outside the wiki directory.
+
+## Page frontmatter
+
+Pages may define YAML frontmatter:
+
+---
+title: LangGraph
+aliases:
+  - LangGraph Platform
+  - langgraph
+---
+
+`title` must be a string when present. `aliases` is optional and must be a list of strings. If `title` is omitted, DeepWiki uses the first level-one heading, then the filename stem.
+
+## Routing model
+
+Routing is conservative: it proposes touched pages and candidate unmatched entities; it does not create pages or rewrite pages by default. Entities match existing pages by exact title/alias, normalized title/alias, then bounded fuzzy title/alias.
+
+Each routed page receives matched entities plus claims and sources for that page.
 """
 
 INDEX_TEMPLATE = """# Index
