@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -80,6 +81,77 @@ class CodexCliChatModel:
             "--output-last-message",
             str(output_path),
             "-m",
+            self.model,
+            prompt,
+        ]
+
+
+class ClaudeCodeCliChatModel:
+    """Small LangChain-compatible wrapper around `claude -p`."""
+
+    def __init__(self, model: str, env: Mapping[str, str], command: str | None = None) -> None:
+        self.model = model
+        self.env = dict(env)
+        self.command = command or self.env.get("CLAUDE_BIN") or "claude"
+
+    def invoke(self, prompt: str) -> CliModelResponse:
+        clean_prompt = prompt.strip()
+        if not clean_prompt:
+            raise CliModelError("prompt must not be empty")
+
+        with tempfile.TemporaryDirectory(prefix="deepwiki-claude-") as temp_dir:
+            command = self._command(clean_prompt)
+            try:
+                result = subprocess.run(
+                    command,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    env=self.env,
+                    cwd=temp_dir,
+                )
+            except FileNotFoundError as exc:
+                raise CliModelError(
+                    f"Claude Code CLI command not found: {self.command}. "
+                    "Install Claude Code CLI or set CLAUDE_BIN."
+                ) from exc
+
+            try:
+                payload = json.loads(result.stdout)
+            except json.JSONDecodeError as exc:
+                if result.returncode != 0:
+                    detail = (result.stderr or result.stdout).strip()
+                    suffix = f": {detail}" if detail else ""
+                    raise CliModelError(
+                        f"Claude Code CLI failed with exit code {result.returncode}{suffix}"
+                    ) from exc
+                raise CliModelError("Claude Code CLI produced invalid JSON output") from exc
+            if not isinstance(payload, dict):
+                raise CliModelError("Claude Code CLI JSON output must be an object")
+            if result.returncode != 0 or payload.get("is_error"):
+                message = str(
+                    payload.get("result") or "Claude Code CLI returned an error"
+                )
+                raise CliModelError(message)
+            content = str(payload.get("result") or "").strip()
+            if not content:
+                raise CliModelError("Claude Code CLI produced an empty response")
+            return CliModelResponse(content=content)
+
+    def _command(self, prompt: str) -> list[str]:
+        return [
+            self.command,
+            "-p",
+            "--output-format",
+            "json",
+            "--no-session-persistence",
+            "--disable-slash-commands",
+            "--no-chrome",
+            "--tools",
+            "",
+            "--permission-mode",
+            "dontAsk",
+            "--model",
             self.model,
             prompt,
         ]

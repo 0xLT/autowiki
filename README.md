@@ -64,6 +64,7 @@ Supported model providers:
 - `openai` requires `OPENAI_API_KEY`
 - `anthropic` requires `ANTHROPIC_API_KEY`
 - `codex` uses a local Codex CLI ChatGPT login and delegates model calls to `codex exec`
+- `claude-code` uses a local Claude Code subscription login and delegates model calls to `claude -p`
 - `fake` requires no key and is intended for tests/offline development
 
 Supported search providers:
@@ -90,6 +91,19 @@ Run `codex login` first. If your Codex auth directory is not `~/.codex`, set `CO
 to the logged-in Codex home. DeepWiki validates the local OAuth cache, but Codex CLI owns
 token refresh and request execution. If the binary is not named `codex` or is not on `PATH`,
 set `CODEX_BIN`.
+
+To use a Claude Code subscription-backed login instead of manually managing an Anthropic API key:
+
+```yaml
+provider:
+  name: claude-code
+  model: sonnet
+```
+
+Run `claude auth login` first, or run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN`.
+If your Claude Code config directory is not `~/.claude`, set `CLAUDE_CONFIG_DIR`. DeepWiki
+validates `claude auth status --json`, but Claude Code owns token refresh and request execution.
+If the binary is not named `claude` or is not on `PATH`, set `CLAUDE_BIN`.
 
 ## Check setup with doctor
 

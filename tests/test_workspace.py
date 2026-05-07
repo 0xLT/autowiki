@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -174,3 +175,46 @@ def test_doctor_accepts_codex_oauth_provider_without_manual_openai_key() -> None
         assert "OK model provider" in result.stdout
         assert "OK search provider" in result.stdout
         assert "Doctor passed: codex / gpt-5.5; search=fake" in result.stdout
+
+
+def test_doctor_accepts_claude_code_oauth_provider_without_anthropic_key(
+    monkeypatch,
+) -> None:
+    with runner.isolated_filesystem():
+        init_result = runner.invoke(app, ["init"])
+        assert init_result.exit_code == 0
+        Path("config.yaml").write_text(
+            "wiki:\n"
+            "  path: wiki\n"
+            "reports:\n"
+            "  path: reports\n"
+            "provider:\n"
+            "  name: claude-code\n"
+            "  model: sonnet\n"
+            "search:\n"
+            "  provider: fake\n"
+            "  max_results: 5\n",
+            encoding="utf-8",
+        )
+
+        def fake_run(command, **kwargs):
+            assert command == ["claude-test", "auth", "status", "--json"]
+            return subprocess.CompletedProcess(
+                command,
+                0,
+                stdout=(
+                    '{"loggedIn": true, "authMethod": "claude.ai", '
+                    '"apiProvider": "firstParty", "subscriptionType": "max"}'
+                ),
+                stderr="",
+            )
+
+        monkeypatch.setattr(subprocess, "run", fake_run)
+
+        result = runner.invoke(app, ["doctor"], env={"CLAUDE_BIN": "claude-test"})
+
+        assert result.exit_code == 0
+        assert "MISSING ANTHROPIC_API_KEY" not in result.stdout
+        assert "OK model provider" in result.stdout
+        assert "OK search provider" in result.stdout
+        assert "Doctor passed: claude-code / sonnet; search=fake" in result.stdout

@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from typing import Any, Mapping, Sequence
 
-from deepwiki.cli_models import CodexCliChatModel
+from deepwiki.cli_models import ClaudeCodeCliChatModel, CodexCliChatModel
 from deepwiki.config import DeepwikiConfig
 from deepwiki.models import Source
 from deepwiki.oauth import OAuthCredentialError, resolve_cli_oauth_credentials
@@ -16,7 +16,7 @@ MODEL_ENV_BY_PROVIDER = {
 SEARCH_ENV_BY_PROVIDER = {
     "tavily": "TAVILY_API_KEY",
 }
-SUPPORTED_MODEL_PROVIDERS = "openai, anthropic, codex, or fake"
+SUPPORTED_MODEL_PROVIDERS = "openai, anthropic, codex, claude-code, claude, or fake"
 
 
 class ProviderConfigError(RuntimeError):
@@ -53,8 +53,8 @@ def _missing_env(name: str, env: Mapping[str, str]) -> bool:
 def create_chat_model(config: DeepwikiConfig, env: Mapping[str, str] | None = None) -> Any:
     """Instantiate the configured LangChain chat model.
 
-    Supports real OpenAI/Anthropic providers, Codex CLI OAuth credentials, and
-    a fake provider for tests and offline graph development.
+    Supports real OpenAI/Anthropic providers, CLI OAuth credentials, and a fake
+    provider for tests and offline graph development.
     """
 
     values = _env(env)
@@ -77,6 +77,13 @@ def create_chat_model(config: DeepwikiConfig, env: Mapping[str, str] | None = No
         except OAuthCredentialError as exc:
             raise ProviderConfigError(str(exc)) from exc
         return CodexCliChatModel(config.provider_model, values)
+
+    if provider in {"claude-code", "claude"}:
+        try:
+            resolve_cli_oauth_credentials("claude-code", values)
+        except OAuthCredentialError as exc:
+            raise ProviderConfigError(str(exc)) from exc
+        return ClaudeCodeCliChatModel(config.provider_model, values)
 
     if provider == "anthropic":
         env_name = MODEL_ENV_BY_PROVIDER[provider]

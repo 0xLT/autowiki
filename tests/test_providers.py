@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from deepwiki.cli_models import CodexCliChatModel
+from deepwiki.cli_models import ClaudeCodeCliChatModel, CodexCliChatModel
 from deepwiki.config import load_config
 from deepwiki.providers import (
     FakeSearchTool,
@@ -229,6 +229,146 @@ def test_codex_cli_model_invokes_codex_exec_with_last_message_output(
     assert Path(run_kwargs[0]["cwd"]).name.startswith("deepwiki-codex-")
 
 
+def test_claude_code_provider_uses_oauth_cli_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    def fake_run(command, **kwargs):
+        assert command == ["claude-test", "auth", "status", "--json"]
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=(
+                '{"loggedIn": true, "authMethod": "claude.ai", '
+                '"apiProvider": "firstParty", "subscriptionType": "max"}'
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    config = load_config(
+        write_config(
+            "provider:\n"
+            "  name: claude-code\n"
+            "  model: sonnet\n"
+            "search:\n"
+            "  provider: fake\n"
+        )
+    )
+
+    model = create_chat_model(config, {"CLAUDE_BIN": "claude-test"})
+
+    assert isinstance(model, ClaudeCodeCliChatModel)
+    assert model.model == "sonnet"
+    assert provider_required_env(config) == []
+
+
+def test_claude_code_provider_reports_missing_oauth_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    def fake_run(command, **kwargs):
+        return subprocess.CompletedProcess(
+            command,
+            1,
+            stdout='{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}',
+            stderr="",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    config = load_config(
+        write_config(
+            "provider:\n"
+            "  name: claude-code\n"
+            "  model: sonnet\n"
+            "search:\n"
+            "  provider: fake\n"
+        )
+    )
+
+    with pytest.raises(ProviderConfigError, match="Claude Code is not logged in"):
+        create_chat_model(config, {"CLAUDE_BIN": "claude-test"})
+
+
+def test_claude_code_provider_rejects_api_key_auth(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    def fake_run(command, **kwargs):
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=(
+                '{"loggedIn": true, "authMethod": "api_key", '
+                '"apiProvider": "firstParty", "apiKeySource": "ANTHROPIC_API_KEY"}'
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    config = load_config(
+        write_config(
+            "provider:\n"
+            "  name: claude-code\n"
+            "  model: sonnet\n"
+            "search:\n"
+            "  provider: fake\n"
+        )
+    )
+
+    with pytest.raises(ProviderConfigError, match="not a Claude subscription OAuth login"):
+        create_chat_model(config, {"CLAUDE_BIN": "claude-test"})
+
+
+def test_claude_code_cli_model_invokes_claude_print_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commands: list[list[str]] = []
+    run_kwargs: list[dict] = []
+
+    def fake_run(command, **kwargs):
+        commands.append(command)
+        run_kwargs.append(kwargs)
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout='{"type": "result", "subtype": "success", "result": "claude summary"}',
+            stderr="",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    model = ClaudeCodeCliChatModel(
+        "sonnet",
+        {"CLAUDE_BIN": "claude-test"},
+    )
+
+    response = model.invoke("Summarize evidence")
+
+    assert response.content == "claude summary"
+    assert commands == [
+        [
+            "claude-test",
+            "-p",
+            "--output-format",
+            "json",
+            "--no-session-persistence",
+            "--disable-slash-commands",
+            "--no-chrome",
+            "--tools",
+            "",
+            "--permission-mode",
+            "dontAsk",
+            "--model",
+            "sonnet",
+            "Summarize evidence",
+        ]
+    ]
+    assert Path(run_kwargs[0]["cwd"]).name.startswith("deepwiki-claude-")
+
+
 def test_normalize_search_results_handles_tavily_shape() -> None:
     sources = normalize_search_results(
         {
@@ -260,5 +400,6 @@ def test_unsupported_provider_errors_are_actionable(tmp_path: Path, monkeypatch:
         )
     )
 
-    with pytest.raises(ProviderConfigError, match="expected openai, anthropic, codex, or fake"):
+    expected = "expected openai, anthropic, codex, claude-code, claude, or fake"
+    with pytest.raises(ProviderConfigError, match=expected):
         create_chat_model(config, {})

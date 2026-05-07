@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Protocol
@@ -68,8 +69,59 @@ class CodexOAuthProvider:
         )
 
 
+class ClaudeCodeOAuthProvider:
+    """Resolve Claude Code CLI subscription OAuth login state."""
+
+    name = "claude-code"
+    subscription_auth_methods = {"claude.ai", "oauth_token"}
+
+    def resolve(self, env: Mapping[str, str]) -> OAuthCredential:
+        command = _claude_command(env)
+        try:
+            result = subprocess.run(
+                [command, "auth", "status", "--json"],
+                check=False,
+                capture_output=True,
+                text=True,
+                env=dict(env),
+            )
+        except FileNotFoundError as exc:
+            raise OAuthCredentialError(
+                f"Claude Code CLI command not found: {command}. "
+                "Install Claude Code CLI or set CLAUDE_BIN."
+            ) from exc
+
+        payload = _parse_claude_status(result.stdout)
+        if result.returncode != 0 and not payload:
+            detail = (result.stderr or result.stdout).strip()
+            suffix = f": {detail}" if detail else ""
+            raise OAuthCredentialError(f"Claude Code auth status failed{suffix}")
+        if not payload.get("loggedIn"):
+            raise OAuthCredentialError(
+                "Claude Code is not logged in. Run `claude auth login` or "
+                "`claude setup-token`, or use provider.name=anthropic with "
+                "ANTHROPIC_API_KEY for direct API-key access."
+            )
+
+        auth_method = payload.get("authMethod")
+        if auth_method not in self.subscription_auth_methods:
+            method = auth_method if isinstance(auth_method, str) else "unknown"
+            raise OAuthCredentialError(
+                "Claude Code auth is not a Claude subscription OAuth login "
+                f"(authMethod={method!r}). Use provider.name=anthropic with "
+                "ANTHROPIC_API_KEY for direct API-key access."
+            )
+
+        return OAuthCredential(
+            source=Path(command),
+            tool=self.name,
+            auth_mode=auth_method if isinstance(auth_method, str) else None,
+        )
+
+
 CLI_OAUTH_PROVIDERS: dict[str, CliOAuthProvider] = {
     CodexOAuthProvider.name: CodexOAuthProvider(),
+    ClaudeCodeOAuthProvider.name: ClaudeCodeOAuthProvider(),
 }
 
 
@@ -93,6 +145,22 @@ def _codex_home(env: Mapping[str, str]) -> Path:
     if home:
         return Path(home).expanduser() / ".codex"
     return Path.home() / ".codex"
+
+
+def _claude_command(env: Mapping[str, str]) -> str:
+    return env.get("CLAUDE_BIN") or "claude"
+
+
+def _parse_claude_status(raw_output: str) -> dict[str, Any]:
+    if not raw_output.strip():
+        return {}
+    try:
+        data = json.loads(raw_output)
+    except json.JSONDecodeError as exc:
+        raise OAuthCredentialError("invalid Claude Code auth status JSON") from exc
+    if not isinstance(data, dict):
+        raise OAuthCredentialError("invalid Claude Code auth status: expected a JSON object")
+    return data
 
 
 def _read_json_object(path: Path, label: str) -> dict[str, Any]:
