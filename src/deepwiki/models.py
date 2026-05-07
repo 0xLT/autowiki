@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Annotated, Any, TypedDict, TypeVar
 
@@ -128,6 +129,32 @@ def empty_research_state(
         "contradictions": [],
         "errors": [],
     }
+
+
+def normalize_text(value: str) -> str:
+    """Normalize a string to lowercase alphanumeric words for comparison."""
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", value.lower()).split())
+
+
+def _dedupe_strings(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(value for value in values if value))
+
+
+def _contains_normalized_phrase(normalized_text: str, normalized_phrase: str) -> bool:
+    if len(normalized_phrase) < 3:
+        return False
+    return re.search(rf"(?<!\S){re.escape(normalized_phrase)}(?!\S)", normalized_text) is not None
+
+
+def _sources_for_urls(urls: list[str], sources_by_url: dict[str, "Source"]) -> list["Source"]:
+    seen: set[str] = set()
+    sources: list[Source] = []
+    for url in urls:
+        if url in seen:
+            continue
+        seen.add(url)
+        sources.append(sources_by_url.get(url) or Source(title=url, url=url))
+    return sources
 
 
 def state_to_research_output(state: ResearchGraphState) -> ResearchOutput:

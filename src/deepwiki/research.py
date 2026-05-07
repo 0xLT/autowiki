@@ -32,7 +32,9 @@ from deepwiki.models import (
     ResearchGraphState,
     ResearchOutput,
     Source,
+    _dedupe_strings,
     empty_research_state,
+    normalize_text,
     state_to_research_output,
 )
 from deepwiki.providers import create_chat_model, create_search_tool, normalize_search_results
@@ -317,7 +319,7 @@ def _curation_prompt(state: ResearchGraphState) -> str | None:
 def _dedupe_entities(entities: list[EntityMention]) -> list[EntityMention]:
     merged: dict[str, EntityMention] = {}
     for entity in entities:
-        key = _normalize_entity_key(entity.name)
+        key = normalize_text(entity.name)
         if not key:
             continue
         existing = merged.get(key)
@@ -327,14 +329,6 @@ def _dedupe_entities(entities: list[EntityMention]) -> list[EntityMention]:
         existing.aliases = _dedupe_strings([*existing.aliases, *entity.aliases])
         existing.source_urls = _dedupe_strings([*existing.source_urls, *entity.source_urls])
     return list(merged.values())
-
-
-def _normalize_entity_key(value: str) -> str:
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", value.lower()).split())
-
-
-def _dedupe_strings(values: list[str]) -> list[str]:
-    return list(dict.fromkeys(value for value in values if value))
 
 
 def _finding_summary(source: Source) -> str:
@@ -589,10 +583,6 @@ def _escape_link_text(value: str) -> str:
     return _single_line(value).replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
 
 
-def _escape_bullet_text(value: str) -> str:
-    return _escape_link_text(value)
-
-
 def _escape_link_url(value: str) -> str:
     return quote(_single_line(value), safe="%/:?#[]@!$&'*,;=+~")
 
@@ -601,12 +591,12 @@ def _bullets(items: Iterable[tuple[str, list[str]]]) -> list[str]:
     rows = []
     for text, urls in items:
         suffix = "" if not urls else " " + " ".join(f"[{index + 1}]({_escape_link_url(url)})" for index, url in enumerate(urls))
-        rows.append(f"- {_escape_bullet_text(text)}{suffix}")
+        rows.append(f"- {_escape_link_text(text)}{suffix}")
     return rows or ["- None"]
 
 
 def _plain_bullets(items: list[str]) -> list[str]:
-    return [f"- {_escape_bullet_text(item)}" for item in items] or ["- None"]
+    return [f"- {_escape_link_text(item)}" for item in items] or ["- None"]
 
 
 def _source_lines(sources: list[Source]) -> list[str]:

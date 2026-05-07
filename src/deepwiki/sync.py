@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,7 +10,16 @@ from typing import Any, TypedDict
 import yaml
 from langgraph.graph import END, StateGraph
 
-from deepwiki.models import Claim, EntityMention, ResearchOutput, Source
+from deepwiki.models import (
+    Claim,
+    EntityMention,
+    ResearchOutput,
+    Source,
+    _contains_normalized_phrase,
+    _dedupe_strings,
+    _sources_for_urls,
+    normalize_text,
+)
 from deepwiki.research import ReportParseError, parse_report_file
 from deepwiki.wiki import PageRoute, WikiParseError, WikiRoutePlan, parse_page, route_report_to_wiki
 
@@ -61,24 +72,32 @@ def compile_sync_graph() -> Any:
     graph = StateGraph(SyncGraphState)
     graph.add_node("parse_report", _safe_node(_parse_report_node))
     graph.add_node("route_entities", _safe_node(_route_entities_node))
-    graph.add_node("preview", _safe_node(_preview_node))
     graph.add_node("rewrite_pages", _safe_node(_rewrite_pages_node))
     graph.add_node("validate", _safe_node(_validate_node))
     graph.add_node("apply", _safe_node(_apply_node))
     graph.set_entry_point("parse_report")
     graph.add_edge("parse_report", "route_entities")
-    graph.add_edge("route_entities", "preview")
-    graph.add_edge("preview", "rewrite_pages")
+    graph.add_edge("route_entities", "rewrite_pages")
     graph.add_edge("rewrite_pages", "validate")
     graph.add_edge("validate", "apply")
     graph.add_edge("apply", END)
     return graph.compile()
 
 
+_SYNC_GRAPH: Any = None
+
+
+def _get_sync_graph() -> Any:
+    global _SYNC_GRAPH
+    if _SYNC_GRAPH is None:
+        _SYNC_GRAPH = compile_sync_graph()
+    return _SYNC_GRAPH
+
+
 def run_sync(report_path: Path, wiki_path: Path, *, apply: bool = False, allow_new_pages: bool = False) -> SyncResult:
     """Preview or apply a structured research report to a local wiki."""
 
-    state = compile_sync_graph().invoke(
+    state = _get_sync_graph().invoke(
         {
             "report_path": report_path,
             "wiki_path": wiki_path,
@@ -149,10 +168,6 @@ def _route_entities_node(state: SyncGraphState) -> SyncGraphState:
     return {"route_plan": route_report_to_wiki(state["report"], state["wiki_path"])}
 
 
-def _preview_node(state: SyncGraphState) -> SyncGraphState:
-    return {}
-
-
 def _rewrite_pages_node(state: SyncGraphState) -> SyncGraphState:
     changes = [_change_for_route(route) for route in state["route_plan"].touched_pages]
     if state.get("allow_new_pages"):
@@ -201,7 +216,6 @@ def _apply_node(state: SyncGraphState) -> SyncGraphState:
     log_path = _append_log_entry(
         state["wiki_path"],
         report_path=state["report_path"],
-        route_plan=state["route_plan"],
         report=state["report"],
         page_changes=state.get("page_changes", []),
     )
@@ -219,21 +233,15 @@ def _append_log_entry(
     wiki_path: Path,
     *,
     report_path: Path,
-    route_plan: WikiRoutePlan,
     report: ResearchOutput,
-    page_changes: list[PageChange] | None = None,
+    page_changes: list[PageChange],
 ) -> Path:
-    """Append an audit entry for an applied sync and return the log path."""
-
     log_path = wiki_path / "Log.md"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     if not log_path.exists():
         log_path.write_text("# Log\n", encoding="utf-8")
 
-    if page_changes is None:
-        touched_pages = [_display_path(route.page.path, wiki_path) for route in route_plan.touched_pages]
-    else:
-        touched_pages = _dedupe_strings([_display_path(change.path, wiki_path) for change in page_changes])
+    touched_pages = _dedupe_strings([_display_path(change.path, wiki_path) for change in page_changes])
     unresolved = [item.summary for item in report.contradictions]
     lines = [
         "",
@@ -317,12 +325,12 @@ def _append_index_entries(wiki_path: Path, page_changes: list[PageChange]) -> Pa
 
 def _claims_for_entity(entity: EntityMention, claims: list[Claim]) -> list[Claim]:
     names = [entity.name, *entity.aliases]
-    normalized_names = [_normalize_text(name) for name in names if _normalize_text(name)]
+    normalized_names = [n for name in names if (n := normalize_text(name))]
     entity_urls = set(entity.source_urls)
     matched: list[Claim] = []
     for claim in claims:
-        normalized_subject = _normalize_text(claim.subject)
-        normalized_claim = _normalize_text(claim.text)
+        normalized_subject = normalize_text(claim.subject)
+        normalized_claim = normalize_text(claim.text)
         if normalized_subject and normalized_subject in normalized_names:
             matched.append(claim)
         elif any(_contains_normalized_phrase(normalized_claim, name) for name in normalized_names):
@@ -338,17 +346,6 @@ def _sources_for_entity(entity: EntityMention, claims: tuple[Claim, ...], source
     for claim in claims:
         urls.extend(claim.source_urls)
     return _sources_for_urls(urls, sources_by_url)
-
-
-def _sources_for_urls(urls: list[str], sources_by_url: dict[str, Source]) -> list[Source]:
-    seen: set[str] = set()
-    sources: list[Source] = []
-    for url in urls:
-        if url in seen:
-            continue
-        seen.add(url)
-        sources.append(sources_by_url.get(url) or Source(title=url, url=url))
-    return sources
 
 
 def _dedupe_claims(claims: list[Claim]) -> list[Claim]:
@@ -385,8 +382,6 @@ def _append_to_section(markdown: str, section: str, lines: list[str]) -> str:
 
 
 def _section_spans(markdown: str) -> dict[str, tuple[int, int]]:
-    import re
-
     matches = list(re.finditer(r"^## (?P<name>[^\n]+)\s*$", markdown, flags=re.MULTILINE))
     spans: dict[str, tuple[int, int]] = {}
     for index, match in enumerate(matches):
@@ -398,8 +393,6 @@ def _section_spans(markdown: str) -> dict[str, tuple[int, int]]:
 
 
 def _parse_page_title_text(path: Path, text: str, *, wiki_root: Path) -> str:
-    import tempfile
-
     with tempfile.TemporaryDirectory() as directory:
         temp_root = Path(directory)
         rel_path = path.resolve().relative_to(wiki_root)
@@ -424,24 +417,6 @@ def _links(urls: list[str]) -> str:
     return " " + " ".join(f"[{index + 1}]({url})" for index, url in enumerate(urls))
 
 
-def _normalize_text(value: str) -> str:
-    import re
-
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", value.lower()).split())
-
-
-def _contains_normalized_phrase(normalized_text: str, normalized_phrase: str) -> bool:
-    import re
-
-    if len(normalized_phrase) < 3:
-        return False
-    return re.search(rf"(?<!\S){re.escape(normalized_phrase)}(?!\S)", normalized_text) is not None
-
-
-def _dedupe_strings(values: list[str]) -> list[str]:
-    return list(dict.fromkeys(value for value in values if value))
-
-
 def _display_path(path: Path, root: Path) -> str:
     try:
         return path.resolve().relative_to(root.resolve()).as_posix()
@@ -450,8 +425,6 @@ def _display_path(path: Path, root: Path) -> str:
 
 
 def _available_page_path(wiki_path: Path, title: str) -> Path:
-    import re
-
     stem = re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-") or "New-Page"
     candidate = wiki_path / f"{stem}.md"
     counter = 2
