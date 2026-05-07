@@ -51,7 +51,7 @@ class WikiRoutePlan:
 
 
 _INDEX_LINK_RE = re.compile(
-    r"^-\s+\[(?P<title>[^\]]+)\]\((?P<path>[^)]+)\)(?:\s*[-–—:]?\s*(?:aliases?:\s*)?(?P<aliases>.*))?$",
+    r"^-\s+\[(?P<title>[^\]]+)\]\((?P<path>[^)]+)\)(?P<aliases>.*)$",
     re.IGNORECASE,
 )
 
@@ -278,7 +278,10 @@ def _parse_aliases(value: str) -> tuple[str, ...]:
     value = value.strip()
     if value.startswith("(") and value.endswith(")"):
         value = value[1:-1].strip()
-    value = re.sub(r"^aliases?:\s*", "", value, flags=re.IGNORECASE).strip()
+    match = re.search(r"(?:^|[-–—:]\s*)aliases?:\s*(?P<aliases>.*)$", value, flags=re.IGNORECASE)
+    if match is None:
+        return ()
+    value = match.group("aliases").strip()
     if not value:
         return ()
     return tuple(alias.strip() for alias in value.split(",") if alias.strip())
@@ -305,9 +308,15 @@ def _page_for_claim(
     normalized_claim = normalize_title(claim.text)
     for match in matches:
         names = [match.entity.name, *match.entity.aliases, match.page.title, *match.page.aliases]
-        if any(normalize_title(name) in normalized_claim for name in names if normalize_title(name)):
+        if any(_contains_normalized_phrase(normalized_claim, normalize_title(name)) for name in names):
             return match.page
     return None
+
+
+def _contains_normalized_phrase(normalized_text: str, normalized_phrase: str) -> bool:
+    if len(normalized_phrase) < 3:
+        return False
+    return re.search(rf"(?<!\S){re.escape(normalized_phrase)}(?!\S)", normalized_text) is not None
 
 
 def _sources_for_urls(urls: list[str], sources_by_url: dict[str, Source]) -> list[Source]:

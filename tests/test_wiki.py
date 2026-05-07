@@ -149,6 +149,21 @@ def test_duplicate_exact_aliases_are_unmatched_as_ambiguous(tmp_path: Path) -> N
     assert plan.unmatched_entities[0].entity.name == "Shared"
 
 
+def test_index_description_text_is_not_treated_as_aliases(tmp_path: Path) -> None:
+    wiki = tmp_path / "wiki"
+    wiki.mkdir()
+    (wiki / "Index.md").write_text(
+        "# Index\n\n- [LangGraph](LangGraph.md) - stateful agent framework\n",
+        encoding="utf-8",
+    )
+    write_page(wiki / "LangGraph.md", "LangGraph")
+
+    plan = route_report_to_wiki(report_for(EntityMention(name="stateful agent framework")), wiki)
+
+    assert plan.touched_pages == ()
+    assert plan.unmatched_entities[0].entity.name == "stateful agent framework"
+
+
 def test_duplicate_normalized_titles_are_unmatched_as_ambiguous(tmp_path: Path) -> None:
     wiki = tmp_path / "wiki"
     wiki.mkdir()
@@ -173,6 +188,38 @@ def test_equal_fuzzy_candidates_are_unmatched_as_ambiguous(tmp_path: Path) -> No
 
     assert plan.touched_pages == ()
     assert plan.unmatched_entities[0].entity.name == "LangGraph"
+
+
+def test_claim_fallback_does_not_substring_match_short_aliases(tmp_path: Path) -> None:
+    wiki = tmp_path / "wiki"
+    wiki.mkdir()
+    (wiki / "Index.md").write_text("# Index\n", encoding="utf-8")
+    write_page(wiki / "AI.md", "Artificial Intelligence", aliases=["AI"])
+    report = report_for(
+        EntityMention(name="Artificial Intelligence"),
+        Claim(text="The vendor paid for hosting", subject="", source_urls=["https://example.com/langgraph"]),
+    )
+
+    plan = route_report_to_wiki(report, wiki)
+
+    assert len(plan.touched_pages) == 1
+    assert plan.touched_pages[0].matches[0].entity.name == "Artificial Intelligence"
+    assert plan.touched_pages[0].claims == ()
+
+
+def test_claim_fallback_uses_token_phrase_matching(tmp_path: Path) -> None:
+    wiki = tmp_path / "wiki"
+    wiki.mkdir()
+    (wiki / "Index.md").write_text("# Index\n", encoding="utf-8")
+    write_page(wiki / "LangGraph.md", "LangGraph")
+    report = report_for(
+        EntityMention(name="LangGraph"),
+        Claim(text="LangGraph supports stateful agents", subject="", source_urls=["https://example.com/langgraph"]),
+    )
+
+    plan = route_report_to_wiki(report, wiki)
+
+    assert plan.touched_pages[0].claims[0].text == "LangGraph supports stateful agents"
 
 
 def test_fixture_wiki_routes_fixture_report() -> None:
