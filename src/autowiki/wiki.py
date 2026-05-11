@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from deepwiki.models import (
+from autowiki.models import (
     Claim,
     EntityMention,
     ResearchOutput,
@@ -20,7 +20,7 @@ from deepwiki.models import (
 
 
 class WikiParseError(ValueError):
-    """Raised when local wiki files do not follow the DeepWiki schema."""
+    """Raised when local wiki files do not follow the Autowiki schema."""
 
 
 @dataclass(frozen=True)

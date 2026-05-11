@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from deepwiki.cli_models import ClaudeCodeCliChatModel, CliModelError, CodexCliChatModel
-from deepwiki.config import load_config
-from deepwiki.providers import (
+from autowiki.cli_models import ClaudeCodeCliChatModel, CliModelError, CodexCliChatModel
+from autowiki.config import load_config
+from autowiki.providers import (
     FakeSearchTool,
     ProviderConfigError,
     Source,
@@ -229,7 +229,7 @@ def test_codex_cli_model_invokes_codex_exec_with_last_message_output(
     assert "Summarize evidence" not in commands[0]
     assert run_kwargs[0]["input"] == "Summarize evidence"
     assert run_kwargs[0]["timeout"] == 120
-    assert Path(run_kwargs[0]["cwd"]).name.startswith("deepwiki-codex-")
+    assert Path(run_kwargs[0]["cwd"]).name.startswith("autowiki-codex-")
 
 
 def test_codex_cli_model_reports_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -237,7 +237,7 @@ def test_codex_cli_model_reports_timeout(monkeypatch: pytest.MonkeyPatch) -> Non
         raise subprocess.TimeoutExpired(command, kwargs["timeout"])
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    model = CodexCliChatModel("gpt-5.5", {"CODEX_BIN": "codex-test", "DEEPWIKI_CLI_TIMEOUT": "3"})
+    model = CodexCliChatModel("gpt-5.5", {"CODEX_BIN": "codex-test", "AUTOWIKI_CLI_TIMEOUT": "3"})
 
     with pytest.raises(CliModelError, match="timed out after 3 seconds"):
         model.invoke("Summarize evidence")
@@ -383,7 +383,7 @@ def test_claude_code_cli_model_invokes_claude_print_json(
     assert "Summarize evidence" not in commands[0]
     assert run_kwargs[0]["input"] == "Summarize evidence"
     assert run_kwargs[0]["timeout"] == 120
-    assert Path(run_kwargs[0]["cwd"]).name.startswith("deepwiki-claude-")
+    assert Path(run_kwargs[0]["cwd"]).name.startswith("autowiki-claude-")
 
 
 def test_claude_code_cli_model_reports_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -391,7 +391,7 @@ def test_claude_code_cli_model_reports_timeout(monkeypatch: pytest.MonkeyPatch) 
         raise subprocess.TimeoutExpired(command, kwargs["timeout"])
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    model = ClaudeCodeCliChatModel("sonnet", {"CLAUDE_BIN": "claude-test", "DEEPWIKI_CLI_TIMEOUT": "4"})
+    model = ClaudeCodeCliChatModel("sonnet", {"CLAUDE_BIN": "claude-test", "AUTOWIKI_CLI_TIMEOUT": "4"})
 
     with pytest.raises(CliModelError, match="timed out after 4 seconds"):
         model.invoke("Summarize evidence")

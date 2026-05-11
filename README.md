@@ -1,6 +1,6 @@
-# deepwiki
+# autowiki
 
-`deepwiki` is an open-source LangChain/LangGraph CLI for researching a topic, writing a cited markdown report, and safely syncing selected findings into a local markdown wiki.
+`autowiki` is an open-source LangChain/LangGraph CLI for researching a topic, writing a cited markdown report, and safely syncing selected findings into a local markdown wiki.
 
 The MVP is intentionally conservative:
 
@@ -21,7 +21,7 @@ The MVP is intentionally conservative:
 
 ```bash
 uv sync
-uv run deepwiki --help
+uv run autowiki --help
 uv run pytest
 ```
 
@@ -30,7 +30,7 @@ uv run pytest
 Create a local workspace with config, env examples, wiki templates, and reports directory:
 
 ```bash
-uv run deepwiki init
+uv run autowiki init
 ```
 
 This creates, without overwriting existing files:
@@ -88,7 +88,7 @@ provider:
 ```
 
 Run `codex login` first. If your Codex auth directory is not `~/.codex`, set `CODEX_HOME`
-to the logged-in Codex home. DeepWiki validates the local OAuth cache, but Codex CLI owns
+to the logged-in Codex home. Autowiki validates the local OAuth cache, but Codex CLI owns
 token refresh and request execution. If the binary is not named `codex` or is not on `PATH`,
 set `CODEX_BIN`.
 
@@ -101,14 +101,14 @@ provider:
 ```
 
 Run `claude auth login` first, or run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN`.
-If your Claude Code config directory is not `~/.claude`, set `CLAUDE_CONFIG_DIR`. DeepWiki
+If your Claude Code config directory is not `~/.claude`, set `CLAUDE_CONFIG_DIR`. Autowiki
 validates `claude auth status --json`, but Claude Code owns token refresh and request execution.
 If the binary is not named `claude` or is not on `PATH`, set `CLAUDE_BIN`.
 
 ## Check setup with doctor
 
 ```bash
-uv run deepwiki doctor
+uv run autowiki doctor
 ```
 
 `doctor` validates `config.yaml`, wiki and reports paths, selected provider configuration, and required environment variables. Missing or invalid items are printed as actionable messages.
@@ -116,7 +116,7 @@ uv run deepwiki doctor
 ## Research a topic
 
 ```bash
-uv run deepwiki research "LangGraph"
+uv run autowiki research "LangGraph"
 ```
 
 The command writes a report under the configured reports directory and prints counts for sources, findings, and warnings.
@@ -126,14 +126,14 @@ The command writes a report under the configured reports directory and prints co
 Dry-run is the default and modifies no files:
 
 ```bash
-uv run deepwiki sync
+uv run autowiki sync
 ```
 
 With no report argument, `sync` previews every markdown report in the configured reports directory.
 You can still sync a single report explicitly:
 
 ```bash
-uv run deepwiki sync reports/langgraph.md
+uv run autowiki sync reports/langgraph.md
 ```
 
 Dry-run output includes:
@@ -148,19 +148,19 @@ Dry-run output includes:
 Apply changes explicitly:
 
 ```bash
-uv run deepwiki sync reports/langgraph.md --apply
+uv run autowiki sync reports/langgraph.md --apply
 ```
 
 Allow new pages only when you want unmatched entities to become wiki pages:
 
 ```bash
-uv run deepwiki sync reports/langgraph.md --apply --new-pages
+uv run autowiki sync reports/langgraph.md --apply --new-pages
 ```
 
 For a blank or mostly blank wiki, this is the normal first integration command:
 
 ```bash
-uv run deepwiki sync --apply --new-pages
+uv run autowiki sync --apply --new-pages
 ```
 
 Apply mode creates the new page, appends source-backed claims and sources, updates
@@ -171,25 +171,25 @@ Apply mode creates the new page, appends source-backed claims and sources, updat
 Run research, then immediately preview the sync:
 
 ```bash
-uv run deepwiki research "LangGraph" --sync
+uv run autowiki research "LangGraph" --sync
 ```
 
 Run research and apply the sync:
 
 ```bash
-uv run deepwiki research "LangGraph" --sync --apply
+uv run autowiki research "LangGraph" --sync --apply
 ```
 
 `--apply` implies `--sync` for the research command.
 Add `--new-pages` when you want the research command to create wiki pages for unmatched entities:
 
 ```bash
-uv run deepwiki research "LangGraph" --sync --apply --new-pages
+uv run autowiki research "LangGraph" --sync --apply --new-pages
 ```
 
 ## Safety model
 
-`deepwiki` treats the local wiki as durable user data.
+`autowiki` treats the local wiki as durable user data.
 
 - `sync` is dry-run by default.
 - File mutation requires `--apply`.
@@ -236,6 +236,6 @@ Before cutting an open-source release:
 - [ ] Verify no secrets are committed (`.env`, API keys, tokens, local reports with private data).
 - [ ] Confirm `config.example.yaml` and `.env.example` match supported providers.
 - [ ] Confirm the repository has the intended license file.
-- [ ] Run `uv run deepwiki init` in a temporary directory.
-- [ ] Run `uv run deepwiki doctor` against that temporary workspace.
-- [ ] Run a demo command such as `uv run deepwiki research "LangGraph" --sync` with valid API keys or fake providers.
+- [ ] Run `uv run autowiki init` in a temporary directory.
+- [ ] Run `uv run autowiki doctor` against that temporary workspace.
+- [ ] Run a demo command such as `uv run autowiki research "LangGraph" --sync` with valid API keys or fake providers.

@@ -1,4 +1,4 @@
-from deepwiki.cli import app
+from autowiki.cli import app
 
 if __name__ == "__main__":
     app()

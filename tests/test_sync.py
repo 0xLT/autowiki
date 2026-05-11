@@ -6,8 +6,8 @@ from shutil import copytree
 
 import pytest
 
-from deepwiki.research import parse_report_file, render_report
-from deepwiki.sync import (
+from autowiki.research import parse_report_file, render_report
+from autowiki.sync import (
     SyncError,
     _atomic_write,
     _atomic_write_if_unchanged,
@@ -15,7 +15,7 @@ from deepwiki.sync import (
     render_sync_result,
     run_sync,
 )
-from deepwiki.wiki import parse_page
+from autowiki.wiki import parse_page
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -37,8 +37,8 @@ def test_sync_graph_compiles() -> None:
 
 def test_cli_import_does_not_require_fcntl(monkeypatch: pytest.MonkeyPatch) -> None:
     original_import = builtins.__import__
-    original_cli = sys.modules.get("deepwiki.cli")
-    original_sync = sys.modules.get("deepwiki.sync")
+    original_cli = sys.modules.get("autowiki.cli")
+    original_sync = sys.modules.get("autowiki.sync")
 
     def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
         if name == "fcntl":
@@ -47,25 +47,25 @@ def test_cli_import_does_not_require_fcntl(monkeypatch: pytest.MonkeyPatch) -> N
 
     try:
         monkeypatch.setattr(builtins, "__import__", guarded_import)
-        sys.modules.pop("deepwiki.cli", None)
-        sys.modules.pop("deepwiki.sync", None)
+        sys.modules.pop("autowiki.cli", None)
+        sys.modules.pop("autowiki.sync", None)
 
-        importlib.import_module("deepwiki.cli")
+        importlib.import_module("autowiki.cli")
     finally:
-        import deepwiki
+        import autowiki
 
-        sys.modules.pop("deepwiki.cli", None)
-        sys.modules.pop("deepwiki.sync", None)
+        sys.modules.pop("autowiki.cli", None)
+        sys.modules.pop("autowiki.sync", None)
         if original_cli is not None:
-            sys.modules["deepwiki.cli"] = original_cli
-            setattr(deepwiki, "cli", original_cli)
-        elif hasattr(deepwiki, "cli"):
-            delattr(deepwiki, "cli")
+            sys.modules["autowiki.cli"] = original_cli
+            setattr(autowiki, "cli", original_cli)
+        elif hasattr(autowiki, "cli"):
+            delattr(autowiki, "cli")
         if original_sync is not None:
-            sys.modules["deepwiki.sync"] = original_sync
-            setattr(deepwiki, "sync", original_sync)
-        elif hasattr(deepwiki, "sync"):
-            delattr(deepwiki, "sync")
+            sys.modules["autowiki.sync"] = original_sync
+            setattr(autowiki, "sync", original_sync)
+        elif hasattr(autowiki, "sync"):
+            delattr(autowiki, "sync")
 
 
 def test_dry_run_reports_changes_without_modifying_files(tmp_path: Path) -> None:
@@ -127,7 +127,7 @@ def test_apply_rejects_files_changed_after_preview(tmp_path: Path, monkeypatch: 
     page = wiki / "LangGraph.md"
     original = page.read_text(encoding="utf-8")
 
-    import deepwiki.sync as sync_module
+    import autowiki.sync as sync_module
 
     original_validate_node = sync_module._validate_node
 
@@ -136,8 +136,8 @@ def test_apply_rejects_files_changed_after_preview(tmp_path: Path, monkeypatch: 
         page.write_text(original + "\nuser edit\n", encoding="utf-8")
         return result
 
-    monkeypatch.setattr("deepwiki.sync._validate_node", mutate_after_validation)
-    monkeypatch.setattr("deepwiki.sync._SYNC_GRAPH", None)
+    monkeypatch.setattr("autowiki.sync._validate_node", mutate_after_validation)
+    monkeypatch.setattr("autowiki.sync._SYNC_GRAPH", None)
 
     with pytest.raises(SyncError, match="changed since preview"):
         run_sync(report, wiki, apply=True)
@@ -180,7 +180,7 @@ def test_apply_rejects_page_edit_between_validation_and_write(tmp_path: Path, mo
     page = wiki / "LangGraph.md"
     original = page.read_text(encoding="utf-8")
 
-    import deepwiki.sync as sync_module
+    import autowiki.sync as sync_module
 
     original_atomic_write_if_unchanged = sync_module._atomic_write_if_unchanged
     injected = False
@@ -192,7 +192,7 @@ def test_apply_rejects_page_edit_between_validation_and_write(tmp_path: Path, mo
             page.write_text(original + "\nlate user edit\n", encoding="utf-8")
         return original_atomic_write_if_unchanged(path, text, expected_text=expected_text)
 
-    monkeypatch.setattr("deepwiki.sync._atomic_write_if_unchanged", edit_before_compare)
+    monkeypatch.setattr("autowiki.sync._atomic_write_if_unchanged", edit_before_compare)
 
     with pytest.raises(SyncError, match="changed since preview"):
         run_sync(report, wiki, apply=True)

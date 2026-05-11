@@ -1,6 +1,6 @@
-# DeepWiki local wiki schema
+# Autowiki local wiki schema
 
-This contract describes the local markdown wiki that DeepWiki reads when it builds a dry-run sync route plan. It is intentionally separate from AGENTS.md because it is user data, not agent operating guidance.
+This contract describes the local markdown wiki that Autowiki reads when it builds a dry-run sync route plan. It is intentionally separate from AGENTS.md because it is user data, not agent operating guidance.
 
 ## Files
 
@@ -26,8 +26,8 @@ Conventions:
 
 - `title` is the canonical page title and must be a string when present.
 - `aliases` is optional and must be a list of strings when present.
-- If `title` is omitted, DeepWiki uses the first level-one heading, then the filename stem as a fallback.
-- Malformed frontmatter fails routing; DeepWiki does not guess around invalid page metadata.
+- If `title` is omitted, Autowiki uses the first level-one heading, then the filename stem as a fallback.
+- Malformed frontmatter fails routing; Autowiki does not guess around invalid page metadata.
 
 ## Routing model
 

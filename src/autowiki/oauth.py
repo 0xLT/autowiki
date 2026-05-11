@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Protocol
 
-from deepwiki.cli_models import cli_timeout_seconds
+from autowiki.cli_models import cli_timeout_seconds
 
 
 class OAuthCredentialError(RuntimeError):
