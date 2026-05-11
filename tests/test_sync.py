@@ -1,3 +1,6 @@
+import builtins
+import importlib
+import sys
 from pathlib import Path
 from shutil import copytree
 
@@ -30,6 +33,39 @@ def test_sync_graph_compiles() -> None:
     graph = compile_sync_graph()
 
     assert graph is not None
+
+
+def test_cli_import_does_not_require_fcntl(monkeypatch: pytest.MonkeyPatch) -> None:
+    original_import = builtins.__import__
+    original_cli = sys.modules.get("deepwiki.cli")
+    original_sync = sys.modules.get("deepwiki.sync")
+
+    def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "fcntl":
+            raise ModuleNotFoundError("No module named 'fcntl'")
+        return original_import(name, globals, locals, fromlist, level)
+
+    try:
+        monkeypatch.setattr(builtins, "__import__", guarded_import)
+        sys.modules.pop("deepwiki.cli", None)
+        sys.modules.pop("deepwiki.sync", None)
+
+        importlib.import_module("deepwiki.cli")
+    finally:
+        import deepwiki
+
+        sys.modules.pop("deepwiki.cli", None)
+        sys.modules.pop("deepwiki.sync", None)
+        if original_cli is not None:
+            sys.modules["deepwiki.cli"] = original_cli
+            setattr(deepwiki, "cli", original_cli)
+        elif hasattr(deepwiki, "cli"):
+            delattr(deepwiki, "cli")
+        if original_sync is not None:
+            sys.modules["deepwiki.sync"] = original_sync
+            setattr(deepwiki, "sync", original_sync)
+        elif hasattr(deepwiki, "sync"):
+            delattr(deepwiki, "sync")
 
 
 def test_dry_run_reports_changes_without_modifying_files(tmp_path: Path) -> None:

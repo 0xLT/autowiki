@@ -469,7 +469,10 @@ def _parse_sync_metadata(section: str) -> ResearchCuration | None:
     match = re.fullmatch(r"```(?:yaml|yml)?\n(?P<body>.*)\n```", section.strip(), flags=re.DOTALL)
     if match is None:
         raise ReportParseError("DeepWiki Sync Metadata must be a fenced yaml block")
-    data = yaml.safe_load(match.group("body")) or {}
+    try:
+        data = yaml.safe_load(match.group("body")) or {}
+    except Exception as exc:
+        raise ReportParseError(f"DeepWiki Sync Metadata is invalid: {exc}") from exc
     if not isinstance(data, dict):
         raise ReportParseError("DeepWiki Sync Metadata must contain a YAML mapping")
     try:
