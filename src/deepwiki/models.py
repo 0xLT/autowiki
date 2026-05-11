@@ -20,7 +20,44 @@ def append_items(left: list[T] | None, right: list[T] | T | None) -> list[T]:
         items.extend(right)
     else:
         items.append(right)
-    return items
+    return _dedupe_graph_items(items)
+
+
+def _dedupe_graph_items(items: list[T]) -> list[T]:
+    seen: set[tuple[object, ...]] = set()
+    result: list[T] = []
+    for item in items:
+        key = _graph_item_key(item)
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(item)
+    return result
+
+
+def _graph_item_key(item: object) -> tuple[object, ...]:
+    class_name = type(item).__name__
+    if class_name == "Source":
+        return (class_name, str(getattr(item, "url", "")))
+    if class_name == "Finding":
+        return (class_name, getattr(item, "summary", ""), tuple(getattr(item, "source_urls", [])))
+    if class_name == "EntityMention":
+        return (
+            class_name,
+            normalize_text(str(getattr(item, "name", ""))),
+            tuple(getattr(item, "aliases", [])),
+            tuple(getattr(item, "source_urls", [])),
+        )
+    if class_name == "Claim":
+        return (
+            class_name,
+            getattr(item, "text", ""),
+            getattr(item, "subject", ""),
+            tuple(getattr(item, "source_urls", [])),
+        )
+    if class_name == "Contradiction":
+        return (class_name, getattr(item, "summary", ""), tuple(getattr(item, "source_urls", [])))
+    return (class_name, repr(item))
 
 
 class Source(BaseModel):
@@ -172,3 +209,4 @@ def state_to_research_output(state: ResearchGraphState) -> ResearchOutput:
         contradictions=state.get("contradictions", []),
         errors=state.get("errors", []),
     )
+

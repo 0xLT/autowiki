@@ -267,8 +267,8 @@ def _curation_node(model: Any) -> Callable[[ResearchGraphState], ResearchGraphSt
             response = model.invoke(prompt)
             content = str(getattr(response, "content", response)).strip()
             curation = CURATION_PARSER.parse(content)
-        except Exception:
-            return {}
+        except Exception as exc:
+            return {"errors": [f"curation model failed: {exc}"]}
 
         result: ResearchGraphState = {}
         entities = _dedupe_entities(curation.entities)
@@ -379,10 +379,39 @@ def render_report(output: ResearchOutput) -> str:
         "",
         "## Sources",
         *_source_lines(output.sources),
+        "",
+        "## DeepWiki Sync Metadata",
+        "```yaml",
+        _render_sync_metadata(output),
+        "```",
     ]
     if output.errors:
         lines.extend(["", "## Errors", *_plain_bullets(output.errors)])
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _render_sync_metadata(output: ResearchOutput) -> str:
+    return yaml.safe_dump(
+        {
+            "entities": [_sync_entity_dict(entity) for entity in output.entities],
+            "claims": [_sync_claim_dict(claim) for claim in output.claims],
+        },
+        sort_keys=False,
+    ).strip()
+
+
+def _sync_entity_dict(entity: EntityMention) -> dict[str, object]:
+    data = entity.model_dump(mode="json")
+    data["name"] = _single_line(str(data.get("name", "")))
+    data["aliases"] = [_single_line(alias) for alias in data.get("aliases", [])]
+    return data
+
+
+def _sync_claim_dict(claim: Claim) -> dict[str, object]:
+    data = claim.model_dump(mode="json")
+    data["text"] = _single_line(str(data.get("text", "")))
+    data["subject"] = _single_line(str(data.get("subject", "")))
+    return data
 
 
 def parse_report(markdown: str) -> ResearchOutput:
@@ -412,12 +441,19 @@ def parse_report(markdown: str) -> ResearchOutput:
     except Exception as exc:
         raise ReportParseError(f"report frontmatter is invalid: {exc}") from exc
 
+    sync_metadata = _parse_sync_metadata(sections.get("DeepWiki Sync Metadata", ""))
+    entities = [EntityMention(name=text, source_urls=urls) for text, urls in _parse_bullets(sections["Entities"])]
+    claims = [Claim(text=text, source_urls=urls) for text, urls in _parse_bullets(sections["Claims"])]
+    if sync_metadata is not None:
+        entities = sync_metadata.entities
+        claims = sync_metadata.claims
+
     return ResearchOutput(
         metadata=metadata,
         summary=sections["Summary"].strip(),
         findings=[Finding(summary=text, source_urls=urls) for text, urls in _parse_bullets(sections["Findings"])],
-        entities=[EntityMention(name=text, source_urls=urls) for text, urls in _parse_bullets(sections["Entities"])],
-        claims=[Claim(text=text, source_urls=urls) for text, urls in _parse_bullets(sections["Claims"])],
+        entities=entities,
+        claims=claims,
         contradictions=[
             Contradiction(summary=text, source_urls=urls)
             for text, urls in _parse_bullets(sections["Contradictions"])
@@ -425,6 +461,21 @@ def parse_report(markdown: str) -> ResearchOutput:
         sources=_parse_sources(sections["Sources"]),
         errors=[text for text, _ in _parse_bullets(sections.get("Errors", ""))],
     )
+
+
+def _parse_sync_metadata(section: str) -> ResearchCuration | None:
+    if not section.strip():
+        return None
+    match = re.fullmatch(r"```(?:yaml|yml)?\n(?P<body>.*)\n```", section.strip(), flags=re.DOTALL)
+    if match is None:
+        raise ReportParseError("DeepWiki Sync Metadata must be a fenced yaml block")
+    data = yaml.safe_load(match.group("body")) or {}
+    if not isinstance(data, dict):
+        raise ReportParseError("DeepWiki Sync Metadata must contain a YAML mapping")
+    try:
+        return ResearchCuration.model_validate(data)
+    except Exception as exc:
+        raise ReportParseError(f"DeepWiki Sync Metadata is invalid: {exc}") from exc
 
 
 def parse_report_file(path: Path) -> ResearchOutput:
@@ -454,6 +505,8 @@ def _report_sections(body: str) -> dict[str, str]:
     sections: dict[str, str] = {}
     for index, match in enumerate(matches):
         name = match.group("name").strip()
+        if name in sections:
+            raise ReportParseError(f"duplicate section: {name}")
         start = match.end()
         end = matches[index + 1].start() if index + 1 < len(matches) else len(body)
         sections[name] = body[start:end].strip()
@@ -617,3 +670,4 @@ def _available_path(directory: Path, filename: str) -> Path:
         candidate = directory / f"{stem}-{counter}{suffix}"
         counter += 1
     return candidate
+

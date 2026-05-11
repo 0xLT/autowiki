@@ -4,7 +4,18 @@ version = "0.1.0"
 description = "LangChain/LangGraph CLI for researching topics and safely syncing findings into a local wiki."
 readme = "README.md"
 license = "MIT"
+authors = [{ name = "0xLT" }]
 requires-python = ">=3.11"
+keywords = ["langchain", "langgraph", "research", "wiki", "markdown", "cli"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Text Processing :: Markup :: Markdown",
+]
 dependencies = [
     "langchain>=1.2,<2",
     "langchain-anthropic>=1.0,<2",
@@ -19,6 +30,10 @@ dependencies = [
 [project.scripts]
 deepwiki = "deepwiki.cli:app"
 
+[project.urls]
+Repository = "https://github.com/0xLT/deepwiki"
+Issues = "https://github.com/0xLT/deepwiki/issues"
+
 [dependency-groups]
 dev = [
     "pytest>=8.0.0",
@@ -27,6 +42,21 @@ dev = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.build]
+include = [
+    "src/deepwiki/**/*.py",
+    "tests/**/*.py",
+    "tests/fixtures/**/*.md",
+    "README.md",
+    "LICENSE",
+]
+artifacts = [
+    "tests/fixtures/reports/*.md",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/deepwiki"]
 
 [tool.pytest.ini_options]
 addopts = "-q"

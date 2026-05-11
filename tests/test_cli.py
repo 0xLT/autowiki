@@ -99,6 +99,26 @@ def test_sync_without_report_syncs_all_configured_reports() -> None:
     assert result.stdout.count("no files modified") == 2
 
 
+def test_sync_explicit_report_uses_configured_wiki_path_by_default() -> None:
+    with runner.isolated_filesystem():
+        Path("config.yaml").write_text(
+            "wiki:\n"
+            "  path: custom-wiki\n"
+            "reports:\n"
+            "  path: reports\n",
+            encoding="utf-8",
+        )
+        copytree(FIXTURES / "wiki", "custom-wiki")
+        copytree(FIXTURES / "reports", "reports")
+
+        result = runner.invoke(app, ["sync", "reports/langgraph.md"])
+
+    assert result.exit_code == 0
+    assert "mode: dry-run" in result.stdout
+    assert "LangGraph.md" in result.stdout
+    assert "no files modified" in result.stdout
+
+
 def test_research_sync_forwards_new_pages_option(monkeypatch) -> None:
     captured: dict[str, bool] = {}
 

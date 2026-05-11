@@ -8,6 +8,8 @@ __pycache__/
 .DS_Store
 config.yaml
 reports/
+!tests/fixtures/reports/
+!tests/fixtures/reports/*.md
 wiki/*.md
 wiki/**/*.md
 !wiki/SCHEMA.md
