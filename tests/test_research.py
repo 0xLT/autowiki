@@ -270,6 +270,36 @@ def test_rendered_report_preserves_structured_sync_metadata() -> None:
     assert parsed.claims[0].subject == "LangGraph"
 
 
+def test_parse_report_accepts_legacy_deepwiki_sync_metadata_heading() -> None:
+    output = ResearchOutput(
+        metadata=ReportMetadata(topic="LangGraph", model="fake-model", search_provider="fake"),
+        summary="LangGraph uses stateful graph execution.",
+        entities=[
+            EntityMention(
+                name="LangGraph",
+                kind="framework",
+                aliases=["LangGraph Platform"],
+                source_urls=["https://example.com/langgraph"],
+            )
+        ],
+        claims=[
+            Claim(
+                text="LangGraph supports stateful agents",
+                subject="LangGraph",
+                source_urls=["https://example.com/langgraph"],
+            )
+        ],
+        sources=[Source(title="LangGraph docs", url="https://example.com/langgraph")],
+    )
+    legacy_report = render_report(output).replace("## Autowiki Sync Metadata", "## DeepWiki Sync Metadata")
+
+    parsed = parse_report(legacy_report)
+
+    assert parsed.entities[0].kind == "framework"
+    assert parsed.entities[0].aliases == ["LangGraph Platform"]
+    assert parsed.claims[0].subject == "LangGraph"
+
+
 def test_parse_report_rejects_malformed_sync_metadata_with_actionable_error() -> None:
     output = ResearchOutput(
         metadata=ReportMetadata(topic="LangGraph", model="fake-model", search_provider="fake"),

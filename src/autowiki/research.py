@@ -441,7 +441,9 @@ def parse_report(markdown: str) -> ResearchOutput:
     except Exception as exc:
         raise ReportParseError(f"report frontmatter is invalid: {exc}") from exc
 
-    sync_metadata = _parse_sync_metadata(sections.get("Autowiki Sync Metadata", ""))
+    sync_metadata = _parse_sync_metadata(
+        sections.get("Autowiki Sync Metadata", sections.get("DeepWiki Sync Metadata", ""))
+    )
     entities = [EntityMention(name=text, source_urls=urls) for text, urls in _parse_bullets(sections["Entities"])]
     claims = [Claim(text=text, source_urls=urls) for text, urls in _parse_bullets(sections["Claims"])]
     if sync_metadata is not None:
