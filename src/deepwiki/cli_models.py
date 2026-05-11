@@ -12,6 +12,22 @@ class CliModelError(RuntimeError):
     """Raised when a CLI-backed model cannot produce a response."""
 
 
+DEFAULT_CLI_TIMEOUT_SECONDS = 120
+
+
+def cli_timeout_seconds(env: Mapping[str, str]) -> int:
+    value = env.get("DEEPWIKI_CLI_TIMEOUT", "").strip()
+    if not value:
+        return DEFAULT_CLI_TIMEOUT_SECONDS
+    try:
+        timeout = int(value)
+    except ValueError as exc:
+        raise CliModelError("DEEPWIKI_CLI_TIMEOUT must be a positive integer number of seconds") from exc
+    if timeout < 1:
+        raise CliModelError("DEEPWIKI_CLI_TIMEOUT must be a positive integer number of seconds")
+    return timeout
+
+
 @dataclass(frozen=True)
 class CliModelResponse:
     content: str
@@ -33,6 +49,7 @@ class CodexCliChatModel:
         with tempfile.TemporaryDirectory(prefix="deepwiki-codex-") as temp_dir:
             output_path = Path(temp_dir) / "last-message.txt"
             command = self._command(output_path)
+            timeout = cli_timeout_seconds(self.env)
             try:
                 result = subprocess.run(
                     command,
@@ -42,12 +59,15 @@ class CodexCliChatModel:
                     input=clean_prompt,
                     env=self.env,
                     cwd=temp_dir,
+                    timeout=timeout,
                 )
             except FileNotFoundError as exc:
                 raise CliModelError(
                     f"Codex CLI command not found: {self.command}. "
                     "Install Codex CLI or set CODEX_BIN."
                 ) from exc
+            except subprocess.TimeoutExpired as exc:
+                raise CliModelError(f"Codex CLI timed out after {timeout} seconds") from exc
 
             if result.returncode != 0:
                 detail = (result.stderr or result.stdout).strip()
@@ -102,6 +122,7 @@ class ClaudeCodeCliChatModel:
 
         with tempfile.TemporaryDirectory(prefix="deepwiki-claude-") as temp_dir:
             command = self._command()
+            timeout = cli_timeout_seconds(self.env)
             try:
                 result = subprocess.run(
                     command,
@@ -111,12 +132,15 @@ class ClaudeCodeCliChatModel:
                     input=clean_prompt,
                     env=self.env,
                     cwd=temp_dir,
+                    timeout=timeout,
                 )
             except FileNotFoundError as exc:
                 raise CliModelError(
                     f"Claude Code CLI command not found: {self.command}. "
                     "Install Claude Code CLI or set CLAUDE_BIN."
                 ) from exc
+            except subprocess.TimeoutExpired as exc:
+                raise CliModelError(f"Claude Code CLI timed out after {timeout} seconds") from exc
 
             try:
                 payload = json.loads(result.stdout)
@@ -156,3 +180,4 @@ class ClaudeCodeCliChatModel:
             "--model",
             self.model,
         ]
+

@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import hashlib
+import os
 import re
+import sys
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -74,12 +78,14 @@ def compile_sync_graph() -> Any:
     graph.add_node("route_entities", _safe_node(_route_entities_node))
     graph.add_node("rewrite_pages", _safe_node(_rewrite_pages_node))
     graph.add_node("validate", _safe_node(_validate_node))
+    graph.add_node("validate_current_files", _safe_node(_validate_current_files_node))
     graph.add_node("apply", _safe_node(_apply_node))
     graph.set_entry_point("parse_report")
     graph.add_edge("parse_report", "route_entities")
     graph.add_edge("route_entities", "rewrite_pages")
     graph.add_edge("rewrite_pages", "validate")
-    graph.add_edge("validate", "apply")
+    graph.add_edge("validate", "validate_current_files")
+    graph.add_edge("validate_current_files", "apply")
     graph.add_edge("apply", END)
     return graph.compile()
 
@@ -202,13 +208,36 @@ def _validate_node(state: SyncGraphState) -> SyncGraphState:
     return {}
 
 
+def _validate_current_files_node(state: SyncGraphState) -> SyncGraphState:
+    if not state.get("apply"):
+        return {}
+    wiki_root = state["wiki_path"].resolve()
+    for change in state.get("page_changes", []):
+        resolved_path = change.path.resolve()
+        if not resolved_path.is_relative_to(wiki_root):
+            raise SyncError(f"change path resolves outside wiki root: {change.path}")
+        if change.is_new:
+            if change.path.exists():
+                raise SyncError(f"new page already exists: {change.path}")
+            continue
+        try:
+            current = change.path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise SyncError(f"could not re-read page before apply: {change.path}: {exc}") from exc
+        if current != change.before:
+            raise SyncError(f"page changed since preview: {change.path}")
+    return {}
+
+
 def _apply_node(state: SyncGraphState) -> SyncGraphState:
     if not state.get("apply"):
         return {"applied_paths": []}
     applied: list[Path] = []
     for change in state.get("page_changes", []):
-        change.path.parent.mkdir(parents=True, exist_ok=True)
-        change.path.write_text(change.after, encoding="utf-8")
+        if change.is_new:
+            _atomic_create(change.path, change.after)
+        else:
+            _atomic_write_if_unchanged(change.path, change.after, expected_text=change.before)
         applied.append(change.path)
     index_path = _append_index_entries(state["wiki_path"], state.get("page_changes", []))
     if index_path is not None:
@@ -221,6 +250,92 @@ def _apply_node(state: SyncGraphState) -> SyncGraphState:
     )
     applied.append(log_path)
     return {"applied_paths": applied}
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    _atomic_write_if_unchanged(path, text, expected_text=None)
+
+
+def _atomic_write_if_unchanged(path: Path, text: str, *, expected_text: str | None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _file_lock(path):
+        if expected_text is not None:
+            if path.exists():
+                current_text = path.read_text(encoding="utf-8")
+            else:
+                current_text = None
+            if current_text != expected_text:
+                raise SyncError(f"file changed since preview: {path}")
+        mode = _replacement_mode(path)
+        before_stat = path.stat() if expected_text is not None and path.exists() else None
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+            temp_name = handle.name
+            handle.write(text)
+        try:
+            os.chmod(temp_name, mode)
+            if before_stat is not None:
+                current_stat = path.stat()
+                if (current_stat.st_ino, current_stat.st_size, current_stat.st_mtime_ns) != (
+                    before_stat.st_ino,
+                    before_stat.st_size,
+                    before_stat.st_mtime_ns,
+                ):
+                    raise SyncError(f"file changed since preview: {path}")
+            os.replace(temp_name, path)
+        except Exception:
+            Path(temp_name).unlink(missing_ok=True)
+            raise
+
+
+def _replacement_mode(path: Path) -> int:
+    if path.exists():
+        return path.stat().st_mode & 0o777
+    return 0o644
+
+
+def _atomic_create(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _file_lock(path):
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        try:
+            fd = os.open(path, flags, 0o644)
+        except FileExistsError as exc:
+            raise SyncError(f"new page already exists: {path}") from exc
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+
+@contextmanager
+def _file_lock(path: Path):
+    lock_path = _lock_path(path)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as handle:
+        if sys.platform == "win32":
+            import msvcrt
+
+            if lock_path.stat().st_size == 0:
+                handle.write(b"\0")
+                handle.flush()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _lock_path(path: Path) -> Path:
+    lock_id = hashlib.sha256(path.resolve().as_posix().encode("utf-8")).hexdigest()
+    return Path(tempfile.gettempdir()) / "deepwiki-locks" / f"{lock_id}.lock"
 
 
 def _change_for_route(route: PageRoute) -> PageChange:
@@ -239,7 +354,7 @@ def _append_log_entry(
     log_path = wiki_path / "Log.md"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     if not log_path.exists():
-        log_path.write_text("# Log\n", encoding="utf-8")
+        _atomic_write(log_path, "# Log\n")
 
     touched_pages = _dedupe_strings([_display_path(change.path, wiki_path) for change in page_changes])
     unresolved = [item.summary for item in report.contradictions]
@@ -256,8 +371,13 @@ def _append_log_entry(
         lines.insert(lines.index("- unresolved contradictions:"), "  - None")
     if not unresolved:
         lines.append("  - None")
-    existing = log_path.read_text(encoding="utf-8").rstrip()
-    log_path.write_text(existing + "\n" + "\n".join(lines).lstrip("\n") + "\n", encoding="utf-8")
+    existing_text = log_path.read_text(encoding="utf-8")
+    existing = existing_text.rstrip()
+    _atomic_write_if_unchanged(
+        log_path,
+        existing + "\n" + "\n".join(lines).lstrip("\n") + "\n",
+        expected_text=existing_text,
+    )
     return log_path
 
 
@@ -319,7 +439,11 @@ def _append_index_entries(wiki_path: Path, page_changes: list[PageChange]) -> Pa
         return None
 
     index_path.parent.mkdir(parents=True, exist_ok=True)
-    index_path.write_text(text.rstrip() + "\n" + "\n".join(entries) + "\n", encoding="utf-8")
+    _atomic_write_if_unchanged(
+        index_path,
+        text.rstrip() + "\n" + "\n".join(entries) + "\n",
+        expected_text=text if index_path.exists() else None,
+    )
     return index_path
 
 
@@ -370,12 +494,13 @@ def _require_wiki_sections(markdown: str, path: Path) -> None:
 def _append_to_section(markdown: str, section: str, lines: list[str]) -> str:
     if not lines:
         return markdown
-    unique_lines = [line for line in lines if line not in markdown]
-    if not unique_lines:
-        return markdown
     spans = _section_spans(markdown)
     start, end = spans[section]
-    body = markdown[start:end].rstrip()
+    section_text = markdown[start:end]
+    unique_lines = [line for line in lines if line not in section_text]
+    if not unique_lines:
+        return markdown
+    body = section_text.rstrip()
     insertion = "\n".join(unique_lines)
     replacement = f"\n\n{insertion}\n" if not body else f"{body}\n{insertion}\n"
     return markdown[:start] + replacement + markdown[end:]
@@ -432,3 +557,4 @@ def _available_page_path(wiki_path: Path, title: str) -> Path:
         candidate = wiki_path / f"{stem}-{counter}.md"
         counter += 1
     return candidate
+

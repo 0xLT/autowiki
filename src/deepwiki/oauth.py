@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Protocol
 
+from deepwiki.cli_models import cli_timeout_seconds
+
 
 class OAuthCredentialError(RuntimeError):
     """Raised when a CLI OAuth credential cache cannot provide model credentials."""
@@ -77,6 +79,7 @@ class ClaudeCodeOAuthProvider:
 
     def resolve(self, env: Mapping[str, str]) -> OAuthCredential:
         command = _claude_command(env)
+        timeout = cli_timeout_seconds(env)
         try:
             result = subprocess.run(
                 [command, "auth", "status", "--json"],
@@ -84,12 +87,15 @@ class ClaudeCodeOAuthProvider:
                 capture_output=True,
                 text=True,
                 env=dict(env),
+                timeout=timeout,
             )
         except FileNotFoundError as exc:
             raise OAuthCredentialError(
                 f"Claude Code CLI command not found: {command}. "
                 "Install Claude Code CLI or set CLAUDE_BIN."
             ) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise OAuthCredentialError(f"Claude Code auth status timed out after {timeout} seconds") from exc
 
         payload = _parse_claude_status(result.stdout)
         if result.returncode != 0 and not payload:

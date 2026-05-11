@@ -45,7 +45,7 @@ def write_fake_config(path: Path | None = None) -> Path:
 
 
 def test_research_graph_compiles_and_runs_with_fake_providers() -> None:
-    model = FakeListChatModel(responses=["Synthesized summary."])
+    model = FakeListChatModel(responses=["Synthesized summary.", '{"entities": [], "claims": []}'])
     search = FakeSearchTool(
         [Source(title="LangGraph docs", url="https://example.com/langgraph", content="Stateful graphs")]
     )
@@ -53,7 +53,7 @@ def test_research_graph_compiles_and_runs_with_fake_providers() -> None:
     result = compile_research_graph(model, search).invoke({"topic": "LangGraph"})
 
     assert result["summary"] == "Synthesized summary."
-    assert len(result["sources"]) == 3
+    assert len(result["sources"]) == 1
     assert result["sources"][0].title == "LangGraph docs"
     assert result["findings"][0].summary == "LangGraph docs: Stateful graphs"
     assert result["entities"][0].name == "LangGraph"
@@ -127,6 +127,17 @@ def test_research_graph_uses_structured_model_curation_for_wiki_entities() -> No
     assert result["curated_entities"][0].name == "Hermes Agent"
     assert result["curated_entities"][0].aliases == ["hermes agent os proven workflows/usecases"]
     assert result["curated_claims"][0].subject == "Hermes Agent"
+
+
+def test_research_graph_records_curation_parse_failures() -> None:
+    model = FakeListChatModel(responses=["summary", "not valid json"])
+    search = FakeSearchTool(
+        [Source(title="LangGraph docs", url="https://example.com/langgraph", content="Stateful graphs")]
+    )
+
+    result = compile_research_graph(model, search).invoke({"topic": "LangGraph"})
+
+    assert any("curation model failed" in error for error in result["errors"])
 
 
 def test_research_run_writes_structured_report_with_fake_providers(tmp_path: Path, monkeypatch) -> None:
@@ -228,6 +239,64 @@ def test_parse_report_extracts_sync_sections(tmp_path: Path) -> None:
     assert parsed.sources[0].title == "LangGraph docs"
     assert str(parsed.sources[0].url) == "https://example.com/langgraph"
     assert parsed.errors == ["non-fatal warning"]
+
+
+def test_rendered_report_preserves_structured_sync_metadata() -> None:
+    output = ResearchOutput(
+        metadata=ReportMetadata(topic="LangGraph", model="fake-model", search_provider="fake"),
+        summary="LangGraph uses stateful graph execution.",
+        entities=[
+            EntityMention(
+                name="LangGraph",
+                kind="framework",
+                aliases=["LangGraph Platform"],
+                source_urls=["https://example.com/langgraph"],
+            )
+        ],
+        claims=[
+            Claim(
+                text="LangGraph supports stateful agents",
+                subject="LangGraph",
+                source_urls=["https://example.com/langgraph"],
+            )
+        ],
+        sources=[Source(title="LangGraph docs", url="https://example.com/langgraph")],
+    )
+
+    parsed = parse_report(render_report(output))
+
+    assert parsed.entities[0].kind == "framework"
+    assert parsed.entities[0].aliases == ["LangGraph Platform"]
+    assert parsed.claims[0].subject == "LangGraph"
+
+
+def test_parse_report_rejects_malformed_sync_metadata_with_actionable_error() -> None:
+    output = ResearchOutput(
+        metadata=ReportMetadata(topic="LangGraph", model="fake-model", search_provider="fake"),
+        summary="LangGraph uses stateful graph execution.",
+        entities=[EntityMention(name="LangGraph", source_urls=["https://example.com/langgraph"])],
+        claims=[Claim(text="LangGraph supports stateful agents", subject="LangGraph")],
+        sources=[Source(title="LangGraph docs", url="https://example.com/langgraph")],
+    )
+    report = render_report(output)
+    broken_report = report.replace(
+        "entities:\n- name: LangGraph",
+        "entities:\n- [unterminated",
+    )
+
+    with pytest.raises(ReportParseError, match="DeepWiki Sync Metadata is invalid"):
+        parse_report(broken_report)
+
+
+def test_parse_report_rejects_duplicate_required_sections() -> None:
+    output = ResearchOutput(
+        metadata=ReportMetadata(topic="LangGraph", model="fake-model", search_provider="fake"),
+        summary="LangGraph uses stateful graph execution.",
+    )
+    report = render_report(output).replace("## Sources\n", "## Claims\n- duplicate\n\n## Sources\n")
+
+    with pytest.raises(ReportParseError, match="duplicate section: Claims"):
+        parse_report(report)
 
 
 def test_rendered_report_with_multiline_bullet_text_round_trips() -> None:

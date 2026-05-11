@@ -112,8 +112,9 @@ def sync(
         return
 
     try:
-        result = run_sync(report, wiki or Path("wiki"), apply=apply, allow_new_pages=new_pages)
-    except SyncError as exc:
+        config = load_config(Path("config.yaml"))
+        result = run_sync(report, wiki or config.wiki_path, apply=apply, allow_new_pages=new_pages)
+    except (FileNotFoundError, ValueError, SyncError) as exc:
         typer.echo(f"error: {exc}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(render_sync_result(result))
