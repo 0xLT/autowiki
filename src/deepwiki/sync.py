@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import sys
@@ -306,12 +307,15 @@ def _atomic_create(path: Path, text: str) -> None:
 
 @contextmanager
 def _file_lock(path: Path):
-    lock_path = path.with_name(f".{path.name}.lock")
+    lock_path = _lock_path(path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+b") as handle:
         if sys.platform == "win32":
             import msvcrt
 
+            if lock_path.stat().st_size == 0:
+                handle.write(b"\0")
+                handle.flush()
             handle.seek(0)
             msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
             try:
@@ -327,6 +331,11 @@ def _file_lock(path: Path):
                 yield
             finally:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _lock_path(path: Path) -> Path:
+    lock_id = hashlib.sha256(path.resolve().as_posix().encode("utf-8")).hexdigest()
+    return Path(tempfile.gettempdir()) / "deepwiki-locks" / f"{lock_id}.lock"
 
 
 def _change_for_route(route: PageRoute) -> PageChange:

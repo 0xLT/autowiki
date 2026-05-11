@@ -107,6 +107,7 @@ def test_apply_modifies_only_expected_files_and_appends_log(tmp_path: Path) -> N
     assert f"- report: {report.as_posix()}" in log_text
     assert "  - LangGraph.md" in log_text
     assert "- unresolved contradictions:\n  - None" in log_text
+    assert sorted(path.name for path in wiki.iterdir()) == ["Index.md", "LangGraph.md", "Log.md"]
 
 
 def test_apply_is_idempotent_for_existing_claims_and_sources(tmp_path: Path) -> None:
