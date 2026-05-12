@@ -1,0 +1,51 @@
+name: Bug report
+description: Report a reproducible problem in autowiki
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please include enough detail for someone else to reproduce the issue.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What happened, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduction steps
+      description: Include the exact command(s), input files or minimal fixtures, and working directory layout when relevant.
+      placeholder: |
+        1. uv sync
+        2. uv run autowiki ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Command output
+      description: Paste the full error output or relevant logs. Redact secrets before posting.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: autowiki version or commit
+      placeholder: v0.1.0 or git SHA
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Python version, operating system, uv version, and provider/search configuration. Do not include API keys.
+      placeholder: |
+        Python: 3.11.x
+        OS: macOS/Linux/Windows
+        uv: x.y.z
+        provider.name: fake/openai/anthropic/codex/claude-code
+        search.provider: fake/tavily
