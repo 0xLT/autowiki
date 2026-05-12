@@ -1,0 +1,64 @@
+name: Sync-safety regression
+description: Report a dry-run, apply-mode, validation, or wiki mutation safety regression
+title: "Sync safety: "
+labels: ["bug", "sync-safety"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template for issues where autowiki may have mutated files unexpectedly, skipped required validation, or violated the sync-safety contract.
+  - type: textarea
+    id: invariant
+    attributes:
+      label: Violated invariant
+      description: Which safety rule was violated?
+      placeholder: |
+        Examples:
+        - Dry-run modified files.
+        - `--apply` was not required for durable writes.
+        - New pages were created without `--new-pages`.
+        - Required page sections were not preserved.
+        - `wiki/Log.md` did not record an apply-mode change.
+    validations:
+      required: true
+  - type: textarea
+    id: commands
+    attributes:
+      label: Reproducible command sequence
+      description: Include exact commands from a clean or copied workspace.
+      render: shell
+      placeholder: |
+        uv sync
+        uv run autowiki init
+        uv run autowiki sync reports/example.md
+    validations:
+      required: true
+  - type: textarea
+    id: before
+    attributes:
+      label: Relevant files before running the command
+      description: Paste minimal report/wiki/config snippets needed to reproduce. Redact secrets.
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Command output
+      description: Paste stdout/stderr from the command.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: after
+    attributes:
+      label: File changes after running the command
+      description: Include `git diff`, changed file names, or unexpected filesystem changes.
+      render: diff
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Python version, OS, uv version, autowiki commit, and provider/search settings. Do not include API keys.

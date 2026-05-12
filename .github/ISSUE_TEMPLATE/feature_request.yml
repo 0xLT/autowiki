@@ -1,0 +1,35 @@
+name: Feature request
+description: Suggest an improvement or new capability
+title: "Feature: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and why is current behavior insufficient?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the smallest useful change you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional. Include existing workarounds or related tools.
+  - type: textarea
+    id: safety
+    attributes:
+      label: Sync-safety considerations
+      description: If this affects `autowiki sync`, describe how dry-run, `--apply`, `--new-pages`, validation, and audit logging should behave.
+  - type: textarea
+    id: examples
+    attributes:
+      label: Example command or output
+      description: Optional. Include a concrete CLI example, expected output, or pseudocode.
+      render: shell
