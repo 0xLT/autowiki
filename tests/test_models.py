@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from langgraph.graph import END, StateGraph
 
-from deepwiki.models import (
+from autowiki.models import (
     Claim,
     Contradiction,
     EntityMention,

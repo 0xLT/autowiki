@@ -5,11 +5,11 @@ from shutil import copytree
 
 from typer.testing import CliRunner
 
-from deepwiki.cli import app, require_langchain_imports
-from deepwiki.models import ReportMetadata, ResearchOutput
-from deepwiki.research import ResearchRunResult
-from deepwiki.sync import SyncPreview, SyncResult
-from deepwiki.wiki import WikiRoutePlan
+from autowiki.cli import app, require_langchain_imports
+from autowiki.models import ReportMetadata, ResearchOutput
+from autowiki.research import ResearchRunResult
+from autowiki.sync import SyncPreview, SyncResult
+from autowiki.wiki import WikiRoutePlan
 
 runner = CliRunner()
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -138,8 +138,8 @@ def test_research_sync_forwards_new_pages_option(monkeypatch) -> None:
             preview=SyncPreview(route_plan=WikiRoutePlan()),
         )
 
-    monkeypatch.setattr("deepwiki.cli.run_research", fake_run_research)
-    monkeypatch.setattr("deepwiki.cli.run_sync", fake_run_sync)
+    monkeypatch.setattr("autowiki.cli.run_research", fake_run_research)
+    monkeypatch.setattr("autowiki.cli.run_sync", fake_run_sync)
 
     with runner.isolated_filesystem():
         Path("config.yaml").write_text("provider:\n  name: fake\nsearch:\n  provider: fake\n", encoding="utf-8")
@@ -160,7 +160,7 @@ def test_langgraph_allowed_objects_warning_is_suppressed() -> None:
             "-W",
             "default",
             "-c",
-            "from deepwiki.cli import require_langchain_imports; print(require_langchain_imports())",
+            "from autowiki.cli import require_langchain_imports; print(require_langchain_imports())",
         ],
         capture_output=True,
         text=True,

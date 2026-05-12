@@ -1,5 +1,5 @@
 [project]
-name = "deepwiki"
+name = "autowiki"
 version = "0.1.0"
 description = "LangChain/LangGraph CLI for researching topics and safely syncing findings into a local wiki."
 readme = "README.md"
@@ -28,11 +28,11 @@ dependencies = [
 ]
 
 [project.scripts]
-deepwiki = "deepwiki.cli:app"
+autowiki = "autowiki.cli:app"
 
 [project.urls]
-Repository = "https://github.com/0xLT/deepwiki"
-Issues = "https://github.com/0xLT/deepwiki/issues"
+Repository = "https://github.com/0xLT/autowiki"
+Issues = "https://github.com/0xLT/autowiki/issues"
 
 [dependency-groups]
 dev = [
@@ -45,7 +45,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build]
 include = [
-    "src/deepwiki/**/*.py",
+    "src/autowiki/**/*.py",
     "tests/**/*.py",
     "tests/fixtures/**/*.md",
     "README.md",
@@ -56,7 +56,7 @@ artifacts = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/deepwiki"]
+packages = ["src/autowiki"]
 
 [tool.pytest.ini_options]
 addopts = "-q"

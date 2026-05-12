@@ -12,7 +12,7 @@ def test_sdist_includes_markdown_report_fixtures(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 0, result.stderr or result.stdout
-    sdist = next(tmp_path.glob("deepwiki-*.tar.gz"))
+    sdist = next(tmp_path.glob("autowiki-*.tar.gz"))
     with tarfile.open(sdist) as archive:
         names = set(archive.getnames())
 

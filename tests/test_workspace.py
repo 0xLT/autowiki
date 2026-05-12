@@ -3,8 +3,8 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from deepwiki.cli import app
-from deepwiki.config import load_config, load_env_file
+from autowiki.cli import app
+from autowiki.config import load_config, load_env_file
 
 runner = CliRunner()
 

@@ -16,15 +16,15 @@ DEFAULT_CLI_TIMEOUT_SECONDS = 120
 
 
 def cli_timeout_seconds(env: Mapping[str, str]) -> int:
-    value = env.get("DEEPWIKI_CLI_TIMEOUT", "").strip()
+    value = env.get("AUTOWIKI_CLI_TIMEOUT", "").strip()
     if not value:
         return DEFAULT_CLI_TIMEOUT_SECONDS
     try:
         timeout = int(value)
     except ValueError as exc:
-        raise CliModelError("DEEPWIKI_CLI_TIMEOUT must be a positive integer number of seconds") from exc
+        raise CliModelError("AUTOWIKI_CLI_TIMEOUT must be a positive integer number of seconds") from exc
     if timeout < 1:
-        raise CliModelError("DEEPWIKI_CLI_TIMEOUT must be a positive integer number of seconds")
+        raise CliModelError("AUTOWIKI_CLI_TIMEOUT must be a positive integer number of seconds")
     return timeout
 
 
@@ -46,7 +46,7 @@ class CodexCliChatModel:
         if not clean_prompt:
             raise CliModelError("prompt must not be empty")
 
-        with tempfile.TemporaryDirectory(prefix="deepwiki-codex-") as temp_dir:
+        with tempfile.TemporaryDirectory(prefix="autowiki-codex-") as temp_dir:
             output_path = Path(temp_dir) / "last-message.txt"
             command = self._command(output_path)
             timeout = cli_timeout_seconds(self.env)
@@ -120,7 +120,7 @@ class ClaudeCodeCliChatModel:
         if not clean_prompt:
             raise CliModelError("prompt must not be empty")
 
-        with tempfile.TemporaryDirectory(prefix="deepwiki-claude-") as temp_dir:
+        with tempfile.TemporaryDirectory(prefix="autowiki-claude-") as temp_dir:
             command = self._command()
             timeout = cli_timeout_seconds(self.env)
             try:

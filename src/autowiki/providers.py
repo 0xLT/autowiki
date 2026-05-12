@@ -3,10 +3,10 @@ from __future__ import annotations
 import os
 from typing import Any, Mapping, Sequence
 
-from deepwiki.cli_models import ClaudeCodeCliChatModel, CodexCliChatModel
-from deepwiki.config import DeepwikiConfig
-from deepwiki.models import Source
-from deepwiki.oauth import OAuthCredentialError, resolve_cli_oauth_credentials
+from autowiki.cli_models import ClaudeCodeCliChatModel, CodexCliChatModel
+from autowiki.config import AutowikiConfig
+from autowiki.models import Source
+from autowiki.oauth import OAuthCredentialError, resolve_cli_oauth_credentials
 
 
 MODEL_ENV_BY_PROVIDER = {
@@ -50,7 +50,7 @@ def _missing_env(name: str, env: Mapping[str, str]) -> bool:
     return not env.get(name)
 
 
-def create_chat_model(config: DeepwikiConfig, env: Mapping[str, str] | None = None) -> Any:
+def create_chat_model(config: AutowikiConfig, env: Mapping[str, str] | None = None) -> Any:
     """Instantiate the configured LangChain chat model.
 
     Supports real OpenAI/Anthropic providers, CLI OAuth credentials, and a fake
@@ -110,7 +110,7 @@ def _create_openai_chat_model(model: str, api_key: str) -> Any:
     return ChatOpenAI(model=model, api_key=api_key)
 
 
-def create_search_tool(config: DeepwikiConfig, env: Mapping[str, str] | None = None) -> Any:
+def create_search_tool(config: AutowikiConfig, env: Mapping[str, str] | None = None) -> Any:
     """Instantiate the configured search tool.
 
     Tavily is the real MVP search path. The fake provider lets tests exercise
@@ -162,7 +162,7 @@ def normalize_search_results(results: Any) -> list[Source]:
     return sources
 
 
-def validate_provider_setup(config: DeepwikiConfig, env: Mapping[str, str]) -> list[str]:
+def validate_provider_setup(config: AutowikiConfig, env: Mapping[str, str]) -> list[str]:
     """Return actionable provider/search validation messages without network calls."""
 
     messages: list[str] = []
@@ -187,7 +187,7 @@ def validate_provider_setup(config: DeepwikiConfig, env: Mapping[str, str]) -> l
     return messages
 
 
-def provider_required_env(config: DeepwikiConfig) -> list[str]:
+def provider_required_env(config: AutowikiConfig) -> list[str]:
     """Return selected built-in plus user-configured model provider env vars."""
 
     selected = MODEL_ENV_BY_PROVIDER.get(config.provider_name.lower())
@@ -196,7 +196,7 @@ def provider_required_env(config: DeepwikiConfig) -> list[str]:
     return _dedupe([selected, *extras])
 
 
-def search_required_env(config: DeepwikiConfig) -> list[str]:
+def search_required_env(config: AutowikiConfig) -> list[str]:
     """Return selected built-in plus user-configured search provider env vars."""
 
     selected = SEARCH_ENV_BY_PROVIDER.get(config.search_provider.lower())

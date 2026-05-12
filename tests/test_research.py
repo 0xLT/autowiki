@@ -4,10 +4,10 @@ import pytest
 import yaml
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-from deepwiki.config import load_config
-from deepwiki.models import Claim, Contradiction, EntityMention, Finding, ReportMetadata, ResearchOutput, Source
-from deepwiki.providers import FakeSearchTool
-from deepwiki.research import (
+from autowiki.config import load_config
+from autowiki.models import Claim, Contradiction, EntityMention, Finding, ReportMetadata, ResearchOutput, Source
+from autowiki.providers import FakeSearchTool
+from autowiki.research import (
     ReportParseError,
     compile_research_graph,
     parse_report,
@@ -270,6 +270,36 @@ def test_rendered_report_preserves_structured_sync_metadata() -> None:
     assert parsed.claims[0].subject == "LangGraph"
 
 
+def test_parse_report_accepts_legacy_deepwiki_sync_metadata_heading() -> None:
+    output = ResearchOutput(
+        metadata=ReportMetadata(topic="LangGraph", model="fake-model", search_provider="fake"),
+        summary="LangGraph uses stateful graph execution.",
+        entities=[
+            EntityMention(
+                name="LangGraph",
+                kind="framework",
+                aliases=["LangGraph Platform"],
+                source_urls=["https://example.com/langgraph"],
+            )
+        ],
+        claims=[
+            Claim(
+                text="LangGraph supports stateful agents",
+                subject="LangGraph",
+                source_urls=["https://example.com/langgraph"],
+            )
+        ],
+        sources=[Source(title="LangGraph docs", url="https://example.com/langgraph")],
+    )
+    legacy_report = render_report(output).replace("## Autowiki Sync Metadata", "## DeepWiki Sync Metadata")
+
+    parsed = parse_report(legacy_report)
+
+    assert parsed.entities[0].kind == "framework"
+    assert parsed.entities[0].aliases == ["LangGraph Platform"]
+    assert parsed.claims[0].subject == "LangGraph"
+
+
 def test_parse_report_rejects_malformed_sync_metadata_with_actionable_error() -> None:
     output = ResearchOutput(
         metadata=ReportMetadata(topic="LangGraph", model="fake-model", search_provider="fake"),
@@ -284,7 +314,7 @@ def test_parse_report_rejects_malformed_sync_metadata_with_actionable_error() ->
         "entities:\n- [unterminated",
     )
 
-    with pytest.raises(ReportParseError, match="DeepWiki Sync Metadata is invalid"):
+    with pytest.raises(ReportParseError, match="Autowiki Sync Metadata is invalid"):
         parse_report(broken_report)
 
 

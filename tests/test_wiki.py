@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from deepwiki.models import Claim, EntityMention, ReportMetadata, ResearchOutput, Source
-from deepwiki.wiki import WikiParseError, parse_wiki, route_report_to_wiki
+from autowiki.models import Claim, EntityMention, ReportMetadata, ResearchOutput, Source
+from autowiki.wiki import WikiParseError, parse_wiki, route_report_to_wiki
 
 
 def write_page(path: Path, title: str, aliases: list[str] | None = None) -> None:
@@ -224,7 +224,7 @@ def test_claim_fallback_uses_token_phrase_matching(tmp_path: Path) -> None:
 
 def test_fixture_wiki_routes_fixture_report() -> None:
     root = Path(__file__).parent / "fixtures"
-    from deepwiki.research import parse_report_file
+    from autowiki.research import parse_report_file
 
     report = parse_report_file(root / "reports" / "langgraph.md")
     plan = route_report_to_wiki(report, root / "wiki")

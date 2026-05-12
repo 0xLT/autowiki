@@ -3,9 +3,9 @@ from pathlib import Path
 
 import typer
 
-from deepwiki.config import init_workspace, load_config, load_env_file, run_doctor
-from deepwiki.research import ResearchGraphError, run_research
-from deepwiki.sync import SyncError, SyncResult, render_sync_result, run_sync
+from autowiki.config import init_workspace, load_config, load_env_file, run_doctor
+from autowiki.research import ResearchGraphError, run_research
+from autowiki.sync import SyncError, SyncResult, render_sync_result, run_sync
 
 app = typer.Typer(
     help="Research topics with LangChain/LangGraph and safely sync findings into a markdown wiki.",
@@ -25,7 +25,7 @@ def main(ctx: typer.Context) -> None:
 def init(
     path: Path = typer.Argument(Path("."), help="Workspace directory to initialize."),
 ) -> None:
-    """Initialize a deepwiki workspace."""
+    """Initialize an autowiki workspace."""
     try:
         created, existing = init_workspace(path)
     except NotADirectoryError as exc:

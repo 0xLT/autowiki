@@ -22,8 +22,8 @@ warnings.filterwarnings(
 
 from langgraph.graph import END, StateGraph
 
-from deepwiki.config import DeepwikiConfig
-from deepwiki.models import (
+from autowiki.config import AutowikiConfig
+from autowiki.models import (
     Claim,
     Contradiction,
     EntityMention,
@@ -37,7 +37,7 @@ from deepwiki.models import (
     normalize_text,
     state_to_research_output,
 )
-from deepwiki.providers import create_chat_model, create_search_tool, normalize_search_results
+from autowiki.providers import create_chat_model, create_search_tool, normalize_search_results
 
 
 LANDSCAPE_PROMPT = "Map the research landscape for: {topic}"
@@ -110,7 +110,7 @@ def compile_research_graph(
 
 def run_research(
     topic: str,
-    config: DeepwikiConfig,
+    config: AutowikiConfig,
     root: Path,
     env: Mapping[str, str] | None = None,
     *,
@@ -380,7 +380,7 @@ def render_report(output: ResearchOutput) -> str:
         "## Sources",
         *_source_lines(output.sources),
         "",
-        "## DeepWiki Sync Metadata",
+        "## Autowiki Sync Metadata",
         "```yaml",
         _render_sync_metadata(output),
         "```",
@@ -441,7 +441,9 @@ def parse_report(markdown: str) -> ResearchOutput:
     except Exception as exc:
         raise ReportParseError(f"report frontmatter is invalid: {exc}") from exc
 
-    sync_metadata = _parse_sync_metadata(sections.get("DeepWiki Sync Metadata", ""))
+    sync_metadata = _parse_sync_metadata(
+        sections.get("Autowiki Sync Metadata", sections.get("DeepWiki Sync Metadata", ""))
+    )
     entities = [EntityMention(name=text, source_urls=urls) for text, urls in _parse_bullets(sections["Entities"])]
     claims = [Claim(text=text, source_urls=urls) for text, urls in _parse_bullets(sections["Claims"])]
     if sync_metadata is not None:
@@ -468,17 +470,17 @@ def _parse_sync_metadata(section: str) -> ResearchCuration | None:
         return None
     match = re.fullmatch(r"```(?:yaml|yml)?\n(?P<body>.*)\n```", section.strip(), flags=re.DOTALL)
     if match is None:
-        raise ReportParseError("DeepWiki Sync Metadata must be a fenced yaml block")
+        raise ReportParseError("Autowiki Sync Metadata must be a fenced yaml block")
     try:
         data = yaml.safe_load(match.group("body")) or {}
     except Exception as exc:
-        raise ReportParseError(f"DeepWiki Sync Metadata is invalid: {exc}") from exc
+        raise ReportParseError(f"Autowiki Sync Metadata is invalid: {exc}") from exc
     if not isinstance(data, dict):
-        raise ReportParseError("DeepWiki Sync Metadata must contain a YAML mapping")
+        raise ReportParseError("Autowiki Sync Metadata must contain a YAML mapping")
     try:
         return ResearchCuration.model_validate(data)
     except Exception as exc:
-        raise ReportParseError(f"DeepWiki Sync Metadata is invalid: {exc}") from exc
+        raise ReportParseError(f"Autowiki Sync Metadata is invalid: {exc}") from exc
 
 
 def parse_report_file(path: Path) -> ResearchOutput:

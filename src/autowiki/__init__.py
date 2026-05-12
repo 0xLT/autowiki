@@ -1,4 +1,4 @@
-"""deepwiki package."""
+"""autowiki package."""
 
 __all__ = ["__version__"]
 

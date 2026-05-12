@@ -14,7 +14,7 @@ from typing import Any, TypedDict
 import yaml
 from langgraph.graph import END, StateGraph
 
-from deepwiki.models import (
+from autowiki.models import (
     Claim,
     EntityMention,
     ResearchOutput,
@@ -24,8 +24,8 @@ from deepwiki.models import (
     _sources_for_urls,
     normalize_text,
 )
-from deepwiki.research import ReportParseError, parse_report_file
-from deepwiki.wiki import PageRoute, WikiParseError, WikiRoutePlan, parse_page, route_report_to_wiki
+from autowiki.research import ReportParseError, parse_report_file
+from autowiki.wiki import PageRoute, WikiParseError, WikiRoutePlan, parse_page, route_report_to_wiki
 
 
 class SyncError(RuntimeError):
@@ -335,7 +335,7 @@ def _file_lock(path: Path):
 
 def _lock_path(path: Path) -> Path:
     lock_id = hashlib.sha256(path.resolve().as_posix().encode("utf-8")).hexdigest()
-    return Path(tempfile.gettempdir()) / "deepwiki-locks" / f"{lock_id}.lock"
+    return Path(tempfile.gettempdir()) / "autowiki-locks" / f"{lock_id}.lock"
 
 
 def _change_for_route(route: PageRoute) -> PageChange:

@@ -6,14 +6,14 @@ For the local wiki data contract, read `wiki/SCHEMA.md` instead. `wiki/SCHEMA.md
 
 ## Project overview
 
-`deepwiki` is a Python CLI package that uses LangChain and LangGraph to research topics, write cited markdown reports, and safely sync selected findings into a local markdown wiki.
+`autowiki` is a Python CLI package that uses LangChain and LangGraph to research topics, write cited markdown reports, and safely sync selected findings into a local markdown wiki.
 
 Core commands:
 
-- `deepwiki init`
-- `deepwiki doctor`
-- `deepwiki research "topic"`
-- `deepwiki sync [REPORT]`
+- `autowiki init`
+- `autowiki doctor`
+- `autowiki research "topic"`
+- `autowiki sync [REPORT]`
 
 ## Development commands
 
@@ -21,7 +21,7 @@ Use `uv` for dependency management and command execution:
 
 ```bash
 uv sync
-uv run deepwiki --help
+uv run autowiki --help
 uv run pytest
 uv run python -m compileall -q src
 uv build
@@ -32,7 +32,7 @@ uv build
 - Keep changes small and aligned with the current ticket.
 - Prefer simple functions and dataclasses over new frameworks or abstractions.
 - Match the existing Typer CLI, Pydantic model, and pytest patterns.
-- Put source code under `src/deepwiki/` and tests under `tests/`.
+- Put source code under `src/autowiki/` and tests under `tests/`.
 - Tests must not require real OpenAI, Anthropic, or Tavily API keys; use fake providers or fixtures.
 - Do not commit local `.env` files, API keys, generated private reports, or user wiki contents.
 

@@ -44,9 +44,9 @@ CLAUDE_CODE_OAUTH_TOKEN=
 TAVILY_API_KEY=
 """
 
-SCHEMA_TEMPLATE = """# DeepWiki local wiki schema
+SCHEMA_TEMPLATE = """# Autowiki local wiki schema
 
-This contract describes the local markdown wiki that DeepWiki reads when it builds a dry-run sync route plan. It is user data, not agent operating guidance.
+This contract describes the local markdown wiki that Autowiki reads when it builds a dry-run sync route plan. It is user data, not agent operating guidance.
 
 ## Index.md
 
@@ -67,7 +67,7 @@ aliases:
   - langgraph
 ---
 
-`title` must be a string when present. `aliases` is optional and must be a list of strings. If `title` is omitted, DeepWiki uses the first level-one heading, then the filename stem.
+`title` must be a string when present. `aliases` is optional and must be a list of strings. If `title` is omitted, Autowiki uses the first level-one heading, then the filename stem.
 
 ## Routing model
 
@@ -91,7 +91,7 @@ Sync activity will be appended here.
 
 
 @dataclass(frozen=True)
-class DeepwikiConfig:
+class AutowikiConfig:
     wiki_path: Path
     reports_path: Path
     provider_name: str
@@ -108,7 +108,7 @@ def _as_mapping(value: Any, name: str) -> dict[str, Any]:
     return value
 
 
-def load_config(path: Path) -> DeepwikiConfig:
+def load_config(path: Path) -> AutowikiConfig:
     if not path.exists():
         raise FileNotFoundError(f"missing config file: {path}")
 
@@ -131,7 +131,7 @@ def load_config(path: Path) -> DeepwikiConfig:
     if not isinstance(search_max_results, int) or search_max_results < 1:
         raise ValueError("search.max_results must be a positive integer")
 
-    return DeepwikiConfig(
+    return AutowikiConfig(
         wiki_path=Path(str(wiki.get("path", "wiki"))),
         reports_path=Path(str(reports.get("path", "reports"))),
         provider_name=str(provider.get("name", "openai")),
@@ -229,7 +229,7 @@ def run_doctor(root: Path) -> DoctorResult:
         messages.append(f"MISSING reports path: {config.reports_path.as_posix()}")
         ok = False
 
-    from deepwiki.providers import validate_provider_setup
+    from autowiki.providers import validate_provider_setup
 
     provider_messages = validate_provider_setup(config, env_values)
     messages.extend(provider_messages)
