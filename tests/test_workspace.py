@@ -228,6 +228,16 @@ def test_init_prints_first_run_next_steps() -> None:
     assert "Next: run `autowiki doctor`" in result.stdout
     assert "Demo path: set provider.name=fake and search.provider=fake" in result.stdout
     assert "Real-provider path: copy `.env.example` to `.env`" in result.stdout
+    assert "then rerun `autowiki doctor`" in result.stdout
+
+
+def test_init_prints_targeted_doctor_command_for_non_current_workspace() -> None:
+    with runner.isolated_filesystem():
+        result = runner.invoke(app, ["init", "child workspace"])
+
+    assert result.exit_code == 0
+    assert "Next: run `autowiki doctor 'child workspace'`" in result.stdout
+    assert "then rerun `autowiki doctor 'child workspace'`" in result.stdout
 
 
 def test_doctor_missing_config_message_points_to_init() -> None:

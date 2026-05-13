@@ -1,4 +1,5 @@
 import os
+import shlex
 from pathlib import Path
 
 import typer
@@ -35,9 +36,13 @@ def init(
         typer.echo(f"created: {item}")
     for item in existing:
         typer.echo(f"exists: {item}")
-    typer.echo("Next: run `autowiki doctor` to validate the workspace.")
+    doctor_command = _doctor_command_for_init_target(path)
+    typer.echo(f"Next: run `{doctor_command}` to validate the workspace.")
     typer.echo("Demo path: set provider.name=fake and search.provider=fake for a no-key local demo.")
-    typer.echo("Real-provider path: copy `.env.example` to `.env`, add API keys or CLI OAuth setup, then rerun `autowiki doctor`.")
+    typer.echo(
+        "Real-provider path: copy `.env.example` to `.env`, add API keys or CLI OAuth setup, "
+        f"then rerun `{doctor_command}`."
+    )
 
 
 @app.command()
@@ -129,6 +134,12 @@ def require_langchain_imports() -> tuple[str, str]:
     import langgraph
 
     return langchain.__name__, langgraph.__name__
+
+
+def _doctor_command_for_init_target(path: Path) -> str:
+    if path == Path("."):
+        return "autowiki doctor"
+    return f"autowiki doctor {shlex.quote(path.as_posix())}"
 
 
 def _echo_research_progress(message: str) -> None:
