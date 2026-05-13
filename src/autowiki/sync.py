@@ -26,7 +26,7 @@ from autowiki.models import (
     normalize_source_url,
     normalize_text,
 )
-from autowiki.research import ReportParseError, parse_report_file
+from autowiki.research import ReportParseError, _markdown_links, parse_report_file
 from autowiki.wiki import PageRoute, WikiParseError, WikiRoutePlan, parse_page, route_report_to_wiki
 
 
@@ -399,7 +399,7 @@ def rewrite_page(markdown: str, *, claims: tuple[Claim, ...], sources: tuple[Sou
     _require_wiki_sections(markdown, path)
     text = markdown.rstrip() + "\n"
     text = _append_to_section(text, "Claims", [_claim_line(claim) for claim in claims])
-    text = _append_to_section(text, "Sources", [_source_line(source) for source in sources])
+    text = _append_to_section(text, "Sources", [_source_line(source) for source in _new_sources_for_page(text, sources)])
     return text
 
 
@@ -516,6 +516,31 @@ def _append_to_section(markdown: str, section: str, lines: list[str]) -> str:
     insertion = "\n".join(unique_lines)
     replacement = f"\n\n{insertion}\n" if not body else f"{body}\n{insertion}\n"
     return markdown[:start] + replacement + markdown[end:]
+
+
+def _new_sources_for_page(markdown: str, sources: tuple[Source, ...]) -> list[Source]:
+    existing_urls = _source_url_keys_in_section(markdown)
+    result: list[Source] = []
+    for source in sources:
+        key = normalize_source_url(str(source.url))
+        if not key or key in existing_urls:
+            continue
+        existing_urls.add(key)
+        result.append(source)
+    return result
+
+
+def _source_url_keys_in_section(markdown: str) -> set[str]:
+    spans = _section_spans(markdown)
+    if "Sources" not in spans:
+        return set()
+    start, end = spans["Sources"]
+    keys: set[str] = set()
+    for _, _, _, url in _markdown_links(markdown[start:end]):
+        key = normalize_source_url(url)
+        if key:
+            keys.add(key)
+    return keys
 
 
 def _section_spans(markdown: str) -> dict[str, tuple[int, int]]:
