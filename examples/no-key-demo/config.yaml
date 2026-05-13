@@ -1,0 +1,10 @@
+wiki:
+  path: wiki
+reports:
+  path: reports
+provider:
+  name: fake
+  model: fake-model
+search:
+  provider: fake
+  max_results: 5

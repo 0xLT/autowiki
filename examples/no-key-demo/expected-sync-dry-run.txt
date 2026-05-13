@@ -1,0 +1,9 @@
+mode: dry-run
+touched pages: 1
+- LangGraph.md
+  claims:
+  - LangGraph supports stateful agents
+  sources:
+  - LangGraph docs: https://example.com/langgraph
+new entity candidates: 0
+no files modified
