@@ -63,7 +63,12 @@ def create_chat_model(config: AutowikiConfig, env: Mapping[str, str] | None = No
     if provider == "fake":
         from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
-        return FakeListChatModel(responses=["fake response"])
+        return FakeListChatModel(
+            responses=[
+                "Fake summary generated from configured fake search results.",
+                '{"entities": [], "claims": []}',
+            ]
+        )
 
     if provider == "openai":
         env_name = MODEL_ENV_BY_PROVIDER[provider]
@@ -121,7 +126,7 @@ def create_search_tool(config: AutowikiConfig, env: Mapping[str, str] | None = N
     search_provider = config.search_provider.lower()
 
     if search_provider == "fake":
-        return FakeSearchTool()
+        return FakeSearchTool(config.search_results)
 
     if search_provider == "tavily":
         env_name = SEARCH_ENV_BY_PROVIDER[search_provider]

@@ -7,6 +7,8 @@ from typing import Any
 
 import yaml
 
+from autowiki.models import Source
+
 DEFAULT_CONFIG = """wiki:
   path: wiki
 reports:
@@ -100,6 +102,7 @@ class AutowikiConfig:
     search_provider: str
     search_max_results: int
     search_required_env: list[str]
+    search_results: list[Source]
 
 
 def _as_mapping(value: Any, name: str) -> dict[str, Any]:
@@ -131,6 +134,14 @@ def load_config(path: Path) -> AutowikiConfig:
     if not isinstance(search_max_results, int) or search_max_results < 1:
         raise ValueError("search.max_results must be a positive integer")
 
+    raw_results = search.get("results", [])
+    if not isinstance(raw_results, list):
+        raise ValueError("search.results must be a list")
+    try:
+        search_results = [Source.model_validate(item) for item in raw_results]
+    except Exception as exc:
+        raise ValueError(f"search.results contains invalid source data: {exc}") from exc
+
     return AutowikiConfig(
         wiki_path=Path(str(wiki.get("path", "wiki"))),
         reports_path=Path(str(reports.get("path", "reports"))),
@@ -140,6 +151,7 @@ def load_config(path: Path) -> AutowikiConfig:
         search_provider=str(search.get("provider", "tavily")),
         search_max_results=search_max_results,
         search_required_env=search_required_env,
+        search_results=search_results,
     )
 
 

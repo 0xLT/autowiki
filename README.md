@@ -60,7 +60,7 @@ uv --project .. run autowiki doctor
 uv --project .. run autowiki research "LangGraph" --sync
 ```
 
-The demo command writes a report artifact such as `demo/reports/langgraph.md` and prints sync dry-run output ending with `no files modified`. Because sync dry-run is the default, the demo is safe to run repeatedly.
+The demo command writes a source-backed report artifact such as `demo/reports/langgraph.md` and prints sync dry-run output that touches `LangGraph.md` before ending with `no files modified`. Because sync dry-run is the default, the demo is safe to run repeatedly.
 
 The `examples/no-key-demo/` directory also includes a hand-authored sample report and expected dry-run output:
 
@@ -78,6 +78,10 @@ provider:
   model: fake-model
 search:
   provider: fake
+  results:
+    - title: LangGraph docs
+      url: https://example.com/langgraph
+      content: LangGraph supports stateful agents.
 ```
 
 ## Configuration and API keys
