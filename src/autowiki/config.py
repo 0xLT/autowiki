@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -210,6 +211,24 @@ def init_workspace(root: Path) -> tuple[list[str], list[str]]:
     return created, existing
 
 
+def doctor_command(root: Path) -> str:
+    if root == Path("."):
+        return "autowiki doctor"
+    return f"autowiki doctor {_quote_path(root)}"
+
+
+def _init_command(root: Path) -> str:
+    return f"autowiki init {_quote_path(root)}"
+
+
+def _mkdir_command(path: Path) -> str:
+    return f"mkdir -p {_quote_path(path)}"
+
+
+def _quote_path(path: Path) -> str:
+    return shlex.quote(path.as_posix())
+
+
 @dataclass(frozen=True)
 class DoctorResult:
     ok: bool
@@ -219,6 +238,8 @@ class DoctorResult:
 def run_doctor(root: Path) -> DoctorResult:
     messages: list[str] = []
     config_path = root / "config.yaml"
+    rerun_doctor = doctor_command(root)
+    rerun_init = _init_command(root)
 
     try:
         config = load_config(config_path)
@@ -227,7 +248,7 @@ def run_doctor(root: Path) -> DoctorResult:
             False,
             [
                 f"MISSING config.yaml: {exc}",
-                f"Next: run `autowiki init {root.as_posix()}` to create config.yaml, wiki/, reports/, and .env.example.",
+                f"Next: run `{rerun_init}` to create config.yaml, wiki/, reports/, and .env.example.",
             ],
         )
     except Exception as exc:
@@ -251,7 +272,7 @@ def run_doctor(root: Path) -> DoctorResult:
     else:
         messages.append(f"MISSING wiki path: {config.wiki_path.as_posix()}")
         messages.append(
-            f"Next: create it with `mkdir -p {config.wiki_path.as_posix()}` or rerun `autowiki init {root.as_posix()}`."
+            f"Next: create it with `{_mkdir_command(wiki_path)}` or rerun `{rerun_init}`; then rerun `{rerun_doctor}`."
         )
         ok = False
 
@@ -260,7 +281,7 @@ def run_doctor(root: Path) -> DoctorResult:
     else:
         messages.append(f"MISSING reports path: {config.reports_path.as_posix()}")
         messages.append(
-            f"Next: create it with `mkdir -p {config.reports_path.as_posix()}` or rerun `autowiki init {root.as_posix()}`."
+            f"Next: create it with `{_mkdir_command(reports_path)}` or rerun `{rerun_init}`; then rerun `{rerun_doctor}`."
         )
         ok = False
 
@@ -277,6 +298,6 @@ def run_doctor(root: Path) -> DoctorResult:
             f"search={config.search_provider}"
         )
     else:
-        messages.append("Doctor failed: fix the missing items above, then rerun `autowiki doctor`.")
+        messages.append(f"Doctor failed: fix the missing items above, then rerun `{rerun_doctor}`.")
 
     return DoctorResult(ok, messages)

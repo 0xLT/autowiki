@@ -240,6 +240,53 @@ def test_init_prints_targeted_doctor_command_for_non_current_workspace() -> None
     assert "then rerun `autowiki doctor 'child workspace'`" in result.stdout
 
 
+def test_doctor_missing_config_message_quotes_spaced_init_target() -> None:
+    with runner.isolated_filesystem():
+        result = runner.invoke(app, ["doctor", "child workspace"])
+
+    assert result.exit_code == 1
+    assert "MISSING config.yaml" in result.stdout
+    assert "Next: run `autowiki init 'child workspace'`" in result.stdout
+
+
+def test_doctor_spaced_target_hints_are_copyable() -> None:
+    with runner.isolated_filesystem():
+        workspace = Path("child workspace")
+        workspace.mkdir()
+        (workspace / "config.yaml").write_text(
+            "wiki:\n"
+            "  path: wiki folder\n"
+            "reports:\n"
+            "  path: report folder\n"
+            "provider:\n"
+            "  name: fake\n"
+            "search:\n"
+            "  provider: fake\n",
+            encoding="utf-8",
+        )
+
+        result = runner.invoke(app, ["doctor", "child workspace"])
+
+    assert result.exit_code == 1
+    assert "Next: create it with `mkdir -p 'child workspace/wiki folder'`" in result.stdout
+    assert "Next: create it with `mkdir -p 'child workspace/report folder'`" in result.stdout
+    assert "rerun `autowiki init 'child workspace'`" in result.stdout
+    assert "then rerun `autowiki doctor 'child workspace'`" in result.stdout
+    assert "Doctor failed: fix the missing items above, then rerun `autowiki doctor 'child workspace'`." in result.stdout
+
+
+def test_doctor_provider_failure_final_hint_preserves_spaced_target() -> None:
+    with runner.isolated_filesystem():
+        init_result = runner.invoke(app, ["init", "child workspace"])
+        assert init_result.exit_code == 0
+
+        result = runner.invoke(app, ["doctor", "child workspace"])
+
+    assert result.exit_code == 1
+    assert "MISSING OPENAI_API_KEY" in result.stdout
+    assert "Doctor failed: fix the missing items above, then rerun `autowiki doctor 'child workspace'`." in result.stdout
+
+
 def test_doctor_missing_config_message_points_to_init() -> None:
     with runner.isolated_filesystem():
         result = runner.invoke(app, ["doctor"])
