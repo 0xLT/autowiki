@@ -42,6 +42,48 @@ This creates, without overwriting existing files:
 - `wiki/Log.md`
 - `reports/`
 
+## Try it without API keys
+
+Autowiki has a first-class fake-provider demo mode for local evaluation, tests, and offline development. It does not call OpenAI, Anthropic, Claude Code, Codex, Tavily, or any network-backed provider. Fake mode is deterministic and intentionally limited; switch to the real-provider configuration below when you want live model and search results.
+
+From a clean checkout:
+
+```bash
+git clone https://github.com/0xLT/autowiki.git
+cd autowiki
+uv sync
+mkdir -p demo/reports
+cp examples/no-key-demo/config.yaml demo/config.yaml
+cp -R examples/no-key-demo/wiki demo/wiki
+cd demo
+uv --project .. run autowiki doctor
+uv --project .. run autowiki research "LangGraph" --sync
+```
+
+The demo command writes a source-backed report artifact such as `demo/reports/langgraph.md` and prints sync dry-run output that touches `LangGraph.md` before ending with `no files modified`. Because sync dry-run is the default, the demo is safe to run repeatedly.
+
+The `examples/no-key-demo/` directory also includes a hand-authored sample report and expected dry-run output:
+
+```bash
+cd autowiki/examples/no-key-demo
+uv --project ../.. run autowiki sync reports/langgraph.md
+cat expected-sync-dry-run.txt
+```
+
+Use the fake providers in any workspace with:
+
+```yaml
+provider:
+  name: fake
+  model: fake-model
+search:
+  provider: fake
+  results:
+    - title: LangGraph docs
+      url: https://example.com/langgraph
+      content: LangGraph supports stateful agents.
+```
+
 ## Configuration and API keys
 
 Default `config.yaml`:
@@ -65,12 +107,12 @@ Supported model providers:
 - `anthropic` requires `ANTHROPIC_API_KEY`
 - `codex` uses a local Codex CLI ChatGPT login and delegates model calls to `codex exec`
 - `claude-code` uses a local Claude Code subscription login and delegates model calls to `claude -p`
-- `fake` requires no key and is intended for tests/offline development
+- `fake` requires no key and is intended for the no-key demo, tests, and offline development
 
 Supported search providers:
 
 - `tavily` requires `TAVILY_API_KEY`
-- `fake` requires no key and is intended for tests/offline development
+- `fake` requires no key and is intended for the no-key demo, tests, and offline development
 
 Put keys in `.env` or export them in the shell:
 

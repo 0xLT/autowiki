@@ -19,6 +19,7 @@ from autowiki.wiki import parse_page
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
+EXAMPLES = Path(__file__).parents[1] / "examples"
 
 
 def copy_fixture_workspace(tmp_path: Path) -> tuple[Path, Path]:
@@ -86,6 +87,16 @@ def test_dry_run_reports_changes_without_modifying_files(tmp_path: Path) -> None
     assert "LangGraph supports stateful agents" in rendered
     assert "LangGraph docs: https://example.com/langgraph" in rendered
     assert "no files modified" in rendered
+
+
+def test_no_key_demo_expected_dry_run_output_matches_example() -> None:
+    demo = EXAMPLES / "no-key-demo"
+    result = run_sync(demo / "reports" / "langgraph.md", demo / "wiki")
+
+    rendered = render_sync_result(result) + "\n"
+
+    assert rendered == (demo / "expected-sync-dry-run.txt").read_text(encoding="utf-8")
+    assert result.applied_paths == ()
 
 
 def test_apply_modifies_only_expected_files_and_appends_log(tmp_path: Path) -> None:

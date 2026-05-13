@@ -32,17 +32,24 @@ def test_fake_providers_instantiate_without_api_keys(tmp_path: Path, monkeypatch
             "search:\n"
             "  provider: fake\n"
             "  max_results: 2\n"
+            "  results:\n"
+            "    - title: LangGraph docs\n"
+            "      url: https://example.com/langgraph\n"
+            "      content: Stateful graphs\n"
         )
     )
 
     model = create_chat_model(config, {})
     search = create_search_tool(config, {})
 
-    assert model.invoke("hello").content == "fake response"
+    assert model.invoke("hello").content == "Fake summary generated from configured fake search results."
     assert isinstance(search, FakeSearchTool)
-    assert search.invoke("LangGraph") == []
-    assert search.invoke({"query": "LangGraph"}) == []
-    assert search.invoke({"input": "LangGraph"}) == []
+    expected_results = [
+        {"title": "LangGraph docs", "url": "https://example.com/langgraph", "content": "Stateful graphs"}
+    ]
+    assert search.invoke("LangGraph") == expected_results
+    assert search.invoke({"query": "LangGraph"}) == expected_results
+    assert search.invoke({"input": "LangGraph"}) == expected_results
 
 
 def test_real_provider_factories_validate_required_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

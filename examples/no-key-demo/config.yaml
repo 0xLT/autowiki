@@ -1,0 +1,14 @@
+wiki:
+  path: wiki
+reports:
+  path: reports
+provider:
+  name: fake
+  model: fake-model
+search:
+  provider: fake
+  max_results: 5
+  results:
+    - title: LangGraph docs
+      url: https://example.com/langgraph
+      content: LangGraph supports stateful agents and durable workflows for graph-shaped AI applications.

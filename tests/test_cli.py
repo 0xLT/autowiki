@@ -13,6 +13,7 @@ from autowiki.wiki import WikiRoutePlan
 
 runner = CliRunner()
 FIXTURES = Path(__file__).parent / "fixtures"
+EXAMPLES = Path(__file__).parents[1] / "examples"
 
 
 def test_help_lists_mvp_commands() -> None:
@@ -72,6 +73,36 @@ def test_command_stubs_run() -> None:
     assert research_apply_result.exit_code == 0
     assert "mode: apply" in research_apply_result.stdout
     assert "applied files: 1" in research_apply_result.stdout
+
+
+def test_documented_no_key_demo_research_sync_touches_langgraph_without_writes() -> None:
+    demo = EXAMPLES / "no-key-demo"
+    with runner.isolated_filesystem():
+        Path("reports").mkdir()
+        Path("config.yaml").write_text((demo / "config.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+        copytree(demo / "wiki", "wiki")
+        before = Path("wiki/LangGraph.md").read_text(encoding="utf-8")
+        log_before = Path("wiki/Log.md").read_text(encoding="utf-8")
+
+        result = runner.invoke(app, ["research", "LangGraph", "--sync"])
+
+        report = Path("reports/langgraph.md")
+        report_text = report.read_text(encoding="utf-8")
+        after = Path("wiki/LangGraph.md").read_text(encoding="utf-8")
+        log_after = Path("wiki/Log.md").read_text(encoding="utf-8")
+
+    assert result.exit_code == 0
+    assert "report: reports/langgraph.md" in result.stdout
+    assert "sources: 1" in result.stdout
+    assert "findings: 1" in result.stdout
+    assert "mode: dry-run" in result.stdout
+    assert "touched pages: 1" in result.stdout
+    assert "- LangGraph.md" in result.stdout
+    assert "no files modified" in result.stdout
+    assert "LangGraph docs" in report_text
+    assert "## Claims" in report_text
+    assert before == after
+    assert log_before == log_after
 
 
 def test_sync_without_report_syncs_all_configured_reports() -> None:
