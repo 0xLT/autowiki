@@ -19,12 +19,14 @@ from autowiki.models import (
     EntityMention,
     ResearchOutput,
     Source,
+    dedupe_source_urls,
     _contains_normalized_phrase,
     _dedupe_strings,
     _sources_for_urls,
+    normalize_source_url,
     normalize_text,
 )
-from autowiki.research import ReportParseError, parse_report_file
+from autowiki.research import ReportParseError, _markdown_links, parse_report_file
 from autowiki.wiki import PageRoute, WikiParseError, WikiRoutePlan, parse_page, route_report_to_wiki
 
 
@@ -139,7 +141,7 @@ def render_sync_result(result: SyncResult) -> str:
         lines.append(f"- {rel_path}")
         if route.claims:
             lines.append("  claims:")
-            lines.extend(f"  - {claim.text}" for claim in route.claims)
+            lines.extend(f"  {_claim_line(claim)}" for claim in route.claims)
         if route.sources:
             lines.append("  sources:")
             lines.extend(f"  - {source.title}: {source.url}" for source in route.sources)
@@ -167,7 +169,17 @@ def _safe_node(node: Any) -> Any:
 
 
 def _parse_report_node(state: SyncGraphState) -> SyncGraphState:
-    return {"report": parse_report_file(state["report_path"])}
+    report = parse_report_file(state["report_path"])
+    _validate_report_sources(report)
+    return {"report": report}
+
+
+def _validate_report_sources(report: ResearchOutput) -> None:
+    for claim in report.claims:
+        claim.source_urls = dedupe_source_urls(claim.source_urls)
+    unsourced = [claim.text for claim in report.claims if not claim.source_urls]
+    if unsourced:
+        raise SyncError(f"claim must include at least one valid source URL: {unsourced[0]}")
 
 
 def _route_entities_node(state: SyncGraphState) -> SyncGraphState:
@@ -387,7 +399,7 @@ def rewrite_page(markdown: str, *, claims: tuple[Claim, ...], sources: tuple[Sou
     _require_wiki_sections(markdown, path)
     text = markdown.rstrip() + "\n"
     text = _append_to_section(text, "Claims", [_claim_line(claim) for claim in claims])
-    text = _append_to_section(text, "Sources", [_source_line(source) for source in sources])
+    text = _append_to_section(text, "Sources", [_source_line(source) for source in _new_sources_for_page(text, sources)])
     return text
 
 
@@ -465,7 +477,7 @@ def _claims_for_entity(entity: EntityMention, claims: list[Claim]) -> list[Claim
 
 
 def _sources_for_entity(entity: EntityMention, claims: tuple[Claim, ...], sources: list[Source]) -> list[Source]:
-    sources_by_url = {str(source.url): source for source in sources}
+    sources_by_url = {normalize_source_url(str(source.url)): source for source in sources}
     urls = [*entity.source_urls]
     for claim in claims:
         urls.extend(claim.source_urls)
@@ -506,6 +518,31 @@ def _append_to_section(markdown: str, section: str, lines: list[str]) -> str:
     return markdown[:start] + replacement + markdown[end:]
 
 
+def _new_sources_for_page(markdown: str, sources: tuple[Source, ...]) -> list[Source]:
+    existing_urls = _source_url_keys_in_section(markdown)
+    result: list[Source] = []
+    for source in sources:
+        key = normalize_source_url(str(source.url))
+        if not key or key in existing_urls:
+            continue
+        existing_urls.add(key)
+        result.append(source)
+    return result
+
+
+def _source_url_keys_in_section(markdown: str) -> set[str]:
+    spans = _section_spans(markdown)
+    if "Sources" not in spans:
+        return set()
+    start, end = spans["Sources"]
+    keys: set[str] = set()
+    for _, _, _, url in _markdown_links(markdown[start:end]):
+        key = normalize_source_url(url)
+        if key:
+            keys.add(key)
+    return keys
+
+
 def _section_spans(markdown: str) -> dict[str, tuple[int, int]]:
     matches = list(re.finditer(r"^## (?P<name>[^\n]+)\s*$", markdown, flags=re.MULTILINE))
     spans: dict[str, tuple[int, int]] = {}
@@ -537,6 +574,7 @@ def _source_line(source: Source) -> str:
 
 
 def _links(urls: list[str]) -> str:
+    urls = dedupe_source_urls(urls)
     if not urls:
         return ""
     return " " + " ".join(f"[{index + 1}]({url})" for index, url in enumerate(urls))

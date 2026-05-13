@@ -15,6 +15,7 @@ from autowiki.models import (
     _contains_normalized_phrase,
     _dedupe_strings,
     _sources_for_urls,
+    normalize_source_url,
     normalize_text,
 )
 
@@ -169,7 +170,7 @@ def route_report_to_wiki(report: ResearchOutput, wiki_path: Path, *, fuzzy_thres
         if page is not None:
             routes.setdefault(page.path, _MutableRoute(page=page)).claims.append(claim)
 
-    sources_by_url = {str(source.url): source for source in report.sources}
+    sources_by_url = {normalize_source_url(str(source.url)): source for source in report.sources}
     for route in routes.values():
         urls: list[str] = []
         for match in route.matches:

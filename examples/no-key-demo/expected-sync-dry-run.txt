@@ -2,7 +2,7 @@ mode: dry-run
 touched pages: 1
 - LangGraph.md
   claims:
-  - LangGraph supports stateful agents
+  - LangGraph supports stateful agents [1](https://example.com/langgraph)
   sources:
   - LangGraph docs: https://example.com/langgraph
 new entity candidates: 0

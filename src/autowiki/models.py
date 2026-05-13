@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from typing import Annotated, Any, TypedDict, TypeVar
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
@@ -38,27 +39,76 @@ def _dedupe_graph_items(items: list[T]) -> list[T]:
 def _graph_item_key(item: object) -> tuple[object, ...]:
     class_name = type(item).__name__
     if class_name == "Source":
-        return (class_name, str(getattr(item, "url", "")))
+        return (class_name, normalize_source_url(str(getattr(item, "url", ""))))
     if class_name == "Finding":
-        return (class_name, getattr(item, "summary", ""), tuple(getattr(item, "source_urls", [])))
+        return (class_name, getattr(item, "summary", ""), tuple(normalize_source_url(url) for url in getattr(item, "source_urls", [])))
     if class_name == "EntityMention":
         return (
             class_name,
             normalize_text(str(getattr(item, "name", ""))),
             tuple(getattr(item, "aliases", [])),
-            tuple(getattr(item, "source_urls", [])),
+            tuple(normalize_source_url(url) for url in getattr(item, "source_urls", [])),
         )
     if class_name == "Claim":
         return (
             class_name,
             getattr(item, "text", ""),
             getattr(item, "subject", ""),
-            tuple(getattr(item, "source_urls", [])),
+            tuple(normalize_source_url(url) for url in getattr(item, "source_urls", [])),
         )
     if class_name == "Contradiction":
-        return (class_name, getattr(item, "summary", ""), tuple(getattr(item, "source_urls", [])))
+        return (class_name, getattr(item, "summary", ""), tuple(normalize_source_url(url) for url in getattr(item, "source_urls", [])))
     return (class_name, repr(item))
 
+
+
+def normalize_source_url(url: str) -> str:
+    """Return a stable comparison key for source URLs, or an empty string when invalid."""
+
+    value = str(url).strip()
+    if not value:
+        return ""
+    parts = urlsplit(value)
+    if parts.scheme.lower() not in {"http", "https"} or not parts.netloc:
+        return ""
+    hostname = parts.hostname or ""
+    if not hostname or "." not in hostname:
+        return ""
+    netloc = hostname.lower()
+    if parts.port and not ((parts.scheme.lower() == "http" and parts.port == 80) or (parts.scheme.lower() == "https" and parts.port == 443)):
+        netloc = f"{netloc}:{parts.port}"
+    path = parts.path or "/"
+    if path != "/":
+        path = path.rstrip("/")
+    return urlunsplit((parts.scheme.lower(), netloc, path, parts.query, ""))
+
+
+def dedupe_source_urls(urls: list[str]) -> list[str]:
+    """Keep one display URL per normalized valid source URL."""
+
+    seen: set[str] = set()
+    result: list[str] = []
+    for url in urls:
+        key = normalize_source_url(str(url))
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        result.append(str(url).strip())
+    return result
+
+
+def dedupe_sources(sources: list["Source"]) -> list["Source"]:
+    """Keep one source entry per normalized valid source URL."""
+
+    seen: set[str] = set()
+    result: list[Source] = []
+    for source in sources:
+        key = normalize_source_url(str(source.url))
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        result.append(source)
+    return result
 
 class Source(BaseModel):
     """Normalized source used by search, graph state, and reports."""
@@ -187,10 +237,11 @@ def _sources_for_urls(urls: list[str], sources_by_url: dict[str, "Source"]) -> l
     seen: set[str] = set()
     sources: list[Source] = []
     for url in urls:
-        if url in seen:
+        key = normalize_source_url(url)
+        if not key or key in seen:
             continue
-        seen.add(url)
-        sources.append(sources_by_url.get(url) or Source(title=url, url=url))
+        seen.add(key)
+        sources.append(sources_by_url.get(key) or Source(title=url, url=url))
     return sources
 
 
@@ -202,7 +253,7 @@ def state_to_research_output(state: ResearchGraphState) -> ResearchOutput:
     return ResearchOutput(
         metadata=metadata,
         summary=state.get("summary", ""),
-        sources=state.get("sources", []),
+        sources=dedupe_sources(state.get("sources", [])),
         findings=state.get("findings", []),
         entities=state.get("curated_entities") or state.get("entities", []),
         claims=state.get("curated_claims") or state.get("claims", []),

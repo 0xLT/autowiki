@@ -310,3 +310,67 @@ def test_apply_log_includes_unresolved_contradictions(tmp_path: Path) -> None:
     log_text = (wiki / "Log.md").read_text(encoding="utf-8")
     assert "- unresolved contradictions:" in log_text
     assert "  - LangGraph release dates conflict" in log_text
+
+
+def test_sync_dedupes_duplicate_source_urls_in_dry_run_and_apply(tmp_path: Path) -> None:
+    wiki, report = copy_fixture_workspace(tmp_path)
+    output = parse_report_file(report)
+    output.sources.append(output.sources[0].model_copy(update={"title": "Duplicate LangGraph docs", "url": "https://EXAMPLE.com/langgraph/"}))
+    output.entities[0].source_urls.append("https://EXAMPLE.com/langgraph/")
+    output.claims[0].source_urls.append("https://EXAMPLE.com/langgraph/")
+    report.write_text(render_report(output), encoding="utf-8")
+
+    dry_run = run_sync(report, wiki)
+    rendered = render_sync_result(dry_run)
+
+    assert rendered.count("https://example.com/langgraph") == 2
+    assert "Duplicate LangGraph docs" not in rendered
+
+    result = run_sync(report, wiki, apply=True)
+    text = (wiki / "LangGraph.md").read_text(encoding="utf-8")
+
+    assert {path.name for path in result.applied_paths} == {"LangGraph.md", "Log.md"}
+    assert text.count("https://example.com/langgraph") == 2
+    assert "Duplicate LangGraph docs" not in text
+
+
+def test_sync_dedupes_source_urls_already_present_in_target_page(tmp_path: Path) -> None:
+    wiki, report = copy_fixture_workspace(tmp_path)
+    page = wiki / "LangGraph.md"
+    page.write_text(
+        page.read_text(encoding="utf-8").replace(
+            "## Sources\n",
+            "## Sources\n- [Existing LangGraph docs](https://example.com/langgraph)\n",
+        ),
+        encoding="utf-8",
+    )
+    output = parse_report_file(report)
+    output.sources[0].url = "https://EXAMPLE.com/langgraph/"
+    output.claims[0].source_urls = ["https://EXAMPLE.com/langgraph/"]
+    report.write_text(render_report(output), encoding="utf-8")
+
+    result = run_sync(report, wiki, apply=True)
+    text = page.read_text(encoding="utf-8")
+    sources_section = text.split("## Sources", 1)[1]
+
+    assert {path.name for path in result.applied_paths} == {"LangGraph.md", "Log.md"}
+    assert "- [Existing LangGraph docs](https://example.com/langgraph)" in sources_section
+    assert "- [LangGraph docs](https://EXAMPLE.com/langgraph/)" not in sources_section
+    assert sources_section.count("https://example.com/langgraph") == 1
+
+
+def test_sync_rejects_unsourced_claims_without_mutating_files(tmp_path: Path) -> None:
+    wiki, report = copy_fixture_workspace(tmp_path)
+    page = wiki / "LangGraph.md"
+    log = wiki / "Log.md"
+    before = page.read_text(encoding="utf-8")
+    log_before = log.read_text(encoding="utf-8")
+    output = parse_report_file(report)
+    output.claims[0].source_urls = []
+    report.write_text(render_report(output), encoding="utf-8")
+
+    with pytest.raises(SyncError, match="claim must include at least one valid source URL"):
+        run_sync(report, wiki, apply=True)
+
+    assert page.read_text(encoding="utf-8") == before
+    assert log.read_text(encoding="utf-8") == log_before
