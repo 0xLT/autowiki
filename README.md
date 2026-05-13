@@ -42,6 +42,8 @@ This creates, without overwriting existing files:
 - `wiki/Log.md`
 - `reports/`
 
+After init, run `uv run autowiki doctor` inside the workspace. Doctor prints the exact missing path, key, binary, or OAuth setup step and ends with the next command to try again.
+
 ## Try it without API keys
 
 Autowiki has a first-class fake-provider demo mode for local evaluation, tests, and offline development. It does not call OpenAI, Anthropic, Claude Code, Codex, Tavily, or any network-backed provider. Fake mode is deterministic and intentionally limited; switch to the real-provider configuration below when you want live model and search results.
@@ -103,22 +105,23 @@ search:
 
 Supported model providers:
 
-- `openai` requires `OPENAI_API_KEY`
-- `anthropic` requires `ANTHROPIC_API_KEY`
-- `codex` uses a local Codex CLI ChatGPT login and delegates model calls to `codex exec`
-- `claude-code` uses a local Claude Code subscription login and delegates model calls to `claude -p`
-- `fake` requires no key and is intended for the no-key demo, tests, and offline development
+- `fake` requires no key and is intended for the no-key demo, tests, and offline development. Pair it with `search.provider: fake`.
+- `openai` requires `OPENAI_API_KEY` in `.env` or the shell. Pair it with `search.provider: tavily` for live web search.
+- `anthropic` requires `ANTHROPIC_API_KEY` in `.env` or the shell. Pair it with `search.provider: tavily` for live web search.
+- `codex` uses a local Codex CLI ChatGPT login and delegates model calls to `codex exec`. Run `codex login` first; set `CODEX_HOME` or `CODEX_BIN` only for non-default paths.
+- `claude-code` (or `claude`) uses a local Claude Code subscription login and delegates model calls to `claude -p`. Run `claude auth login`, or run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN`; set `CLAUDE_BIN` only for non-default paths.
 
 Supported search providers:
 
-- `tavily` requires `TAVILY_API_KEY`
-- `fake` requires no key and is intended for the no-key demo, tests, and offline development
+- `fake` requires no key and is intended for the no-key demo, tests, and offline development.
+- `tavily` requires `TAVILY_API_KEY` in `.env` or the shell.
 
 Put keys in `.env` or export them in the shell:
 
 ```bash
 cp .env.example .env
-# edit .env and set OPENAI_API_KEY or ANTHROPIC_API_KEY, plus TAVILY_API_KEY
+# edit .env and set the key for your selected provider/search path
+uv run autowiki doctor
 ```
 
 To use a Codex subscription-backed login instead of manually managing an OpenAI API key:

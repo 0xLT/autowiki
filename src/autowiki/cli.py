@@ -3,7 +3,7 @@ from pathlib import Path
 
 import typer
 
-from autowiki.config import init_workspace, load_config, load_env_file, run_doctor
+from autowiki.config import doctor_command, init_workspace, load_config, load_env_file, run_doctor
 from autowiki.research import ResearchGraphError, run_research
 from autowiki.sync import SyncError, SyncResult, render_sync_result, run_sync
 
@@ -35,6 +35,13 @@ def init(
         typer.echo(f"created: {item}")
     for item in existing:
         typer.echo(f"exists: {item}")
+    doctor_command_text = doctor_command(path)
+    typer.echo(f"Next: run `{doctor_command_text}` to validate the workspace.")
+    typer.echo("Demo path: set provider.name=fake and search.provider=fake for a no-key local demo.")
+    typer.echo(
+        "Real-provider path: copy `.env.example` to `.env`, add API keys or CLI OAuth setup, "
+        f"then rerun `{doctor_command_text}`."
+    )
 
 
 @app.command()
@@ -126,6 +133,7 @@ def require_langchain_imports() -> tuple[str, str]:
     import langgraph
 
     return langchain.__name__, langgraph.__name__
+
 
 
 def _echo_research_progress(message: str) -> None:
