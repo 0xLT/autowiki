@@ -281,6 +281,5 @@ Before cutting an open-source release:
 - [ ] Verify no secrets are committed (`.env`, API keys, tokens, local reports with private data).
 - [ ] Confirm `config.example.yaml` and `.env.example` match supported providers.
 - [ ] Confirm the repository has the intended license file.
-- [ ] Run `uv run autowiki init` in a temporary directory.
-- [ ] Run `uv run autowiki doctor` against that temporary workspace.
-- [ ] Run a demo command such as `uv run autowiki research "LangGraph" --sync` with valid API keys or fake providers.
+- [ ] Run the documented [real-provider release smoke test](docs/release-smoke-test.md) from a temporary directory with at least one API-key model provider plus Tavily.
+- [ ] Record the smoke-test doctor, report, and sync dry-run results in the release notes.
