@@ -32,6 +32,9 @@ from autowiki.models import (
     ResearchGraphState,
     ResearchOutput,
     Source,
+    dedupe_source_urls,
+    dedupe_sources,
+    normalize_source_url,
     _dedupe_strings,
     empty_research_state,
     normalize_text,
@@ -169,8 +172,8 @@ def _search_node(search_tool: Any, prompt: str) -> Callable[[ResearchGraphState]
         topic = state["topic"]
         query = prompt.format(topic=topic)
         raw_results = search_tool.invoke({"query": query})
-        sources = normalize_search_results(raw_results)
-        source_urls = [str(source.url) for source in sources]
+        sources = dedupe_sources(normalize_search_results(raw_results))
+        source_urls = dedupe_source_urls([str(source.url) for source in sources])
         findings = [
             Finding(
                 summary=_finding_summary(source),
@@ -272,10 +275,14 @@ def _curation_node(model: Any) -> Callable[[ResearchGraphState], ResearchGraphSt
 
         result: ResearchGraphState = {}
         entities = _dedupe_entities(curation.entities)
+        claims = _source_backed_claims(curation.claims)
         if entities:
             result["curated_entities"] = entities
-        if curation.claims:
-            result["curated_claims"] = curation.claims
+        if claims:
+            result["curated_claims"] = claims
+        dropped = len(curation.claims) - len(claims)
+        if dropped:
+            result["errors"] = [f"dropped {dropped} unsourced curated claim(s)"]
         return result
 
     return run
@@ -322,13 +329,30 @@ def _dedupe_entities(entities: list[EntityMention]) -> list[EntityMention]:
         key = normalize_text(entity.name)
         if not key:
             continue
+        entity.source_urls = dedupe_source_urls(entity.source_urls)
         existing = merged.get(key)
         if existing is None:
             merged[key] = entity
             continue
         existing.aliases = _dedupe_strings([*existing.aliases, *entity.aliases])
-        existing.source_urls = _dedupe_strings([*existing.source_urls, *entity.source_urls])
+        existing.source_urls = dedupe_source_urls([*existing.source_urls, *entity.source_urls])
     return list(merged.values())
+
+
+def _source_backed_claims(claims: list[Claim]) -> list[Claim]:
+    result: list[Claim] = []
+    seen: set[tuple[str, str, tuple[str, ...]]] = set()
+    for claim in claims:
+        urls = dedupe_source_urls(claim.source_urls)
+        if not urls:
+            continue
+        claim.source_urls = urls
+        key = (claim.text, claim.subject, tuple(normalize_source_url(url) for url in urls))
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(claim)
+    return result
 
 
 def _finding_summary(source: Source) -> str:
@@ -366,19 +390,19 @@ def render_report(output: ResearchOutput) -> str:
         output.summary or "No summary generated.",
         "",
         "## Findings",
-        *_bullets((finding.summary, finding.source_urls) for finding in output.findings),
+        *_bullets((finding.summary, dedupe_source_urls(finding.source_urls)) for finding in output.findings),
         "",
         "## Entities",
-        *_bullets((entity.name, entity.source_urls) for entity in output.entities),
+        *_bullets((entity.name, dedupe_source_urls(entity.source_urls)) for entity in output.entities),
         "",
         "## Claims",
-        *_bullets((claim.text, claim.source_urls) for claim in output.claims),
+        *_bullets((claim.text, dedupe_source_urls(claim.source_urls)) for claim in output.claims),
         "",
         "## Contradictions",
-        *_bullets((item.summary, item.source_urls) for item in output.contradictions),
+        *_bullets((item.summary, dedupe_source_urls(item.source_urls)) for item in output.contradictions),
         "",
         "## Sources",
-        *_source_lines(output.sources),
+        *_source_lines(dedupe_sources(output.sources)),
         "",
         "## Autowiki Sync Metadata",
         "```yaml",
@@ -401,6 +425,7 @@ def _render_sync_metadata(output: ResearchOutput) -> str:
 
 
 def _sync_entity_dict(entity: EntityMention) -> dict[str, object]:
+    entity.source_urls = dedupe_source_urls(entity.source_urls)
     data = entity.model_dump(mode="json")
     data["name"] = _single_line(str(data.get("name", "")))
     data["aliases"] = [_single_line(alias) for alias in data.get("aliases", [])]
@@ -408,6 +433,7 @@ def _sync_entity_dict(entity: EntityMention) -> dict[str, object]:
 
 
 def _sync_claim_dict(claim: Claim) -> dict[str, object]:
+    claim.source_urls = dedupe_source_urls(claim.source_urls)
     data = claim.model_dump(mode="json")
     data["text"] = _single_line(str(data.get("text", "")))
     data["subject"] = _single_line(str(data.get("subject", "")))
@@ -444,8 +470,8 @@ def parse_report(markdown: str) -> ResearchOutput:
     sync_metadata = _parse_sync_metadata(
         sections.get("Autowiki Sync Metadata", sections.get("DeepWiki Sync Metadata", ""))
     )
-    entities = [EntityMention(name=text, source_urls=urls) for text, urls in _parse_bullets(sections["Entities"])]
-    claims = [Claim(text=text, source_urls=urls) for text, urls in _parse_bullets(sections["Claims"])]
+    entities = [EntityMention(name=text, source_urls=dedupe_source_urls(urls)) for text, urls in _parse_bullets(sections["Entities"])]
+    claims = [Claim(text=text, source_urls=dedupe_source_urls(urls)) for text, urls in _parse_bullets(sections["Claims"])]
     if sync_metadata is not None:
         entities = sync_metadata.entities
         claims = sync_metadata.claims
@@ -543,8 +569,10 @@ def _parse_sources(section: str) -> list[Source]:
         if link is None:
             raise ReportParseError(f"source item must be a markdown link: {stripped[2:].strip()}")
         title, url = link
+        if not normalize_source_url(url):
+            raise ReportParseError(f"source URL is invalid: {url}")
         sources.append(Source(title=title, url=url))
-    return sources
+    return dedupe_sources(sources)
 
 
 def _parse_markdown_link(value: str) -> tuple[str, str] | None:
@@ -616,7 +644,7 @@ def _unescape_link_text(value: str) -> str:
 
 def _extract_links(value: str) -> tuple[str, list[str]]:
     links = _markdown_links(value)
-    urls = [url for _, _, _, url in links]
+    urls = dedupe_source_urls([url for _, _, _, url in links])
     text = value
     for start, end, _, _ in reversed(links):
         text = f"{text[:start].rstrip()} {text[end:].lstrip()}"

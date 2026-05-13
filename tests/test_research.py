@@ -437,3 +437,27 @@ def test_parse_report_fixture_for_downstream_sync() -> None:
     assert parsed.entities[0].name == "LangGraph"
     assert parsed.claims[0].text == "LangGraph supports stateful agents"
     assert parsed.sources[0].title == "LangGraph docs"
+
+
+def test_report_render_and_parse_dedupe_sources_by_normalized_url(tmp_path: Path) -> None:
+    output = ResearchOutput(
+        metadata=ReportMetadata(topic="LangGraph", model="fake-model", search_provider="fake"),
+        summary="Summary",
+        sources=[
+            Source(title="LangGraph docs", url="https://EXAMPLE.com/langgraph/"),
+            Source(title="Duplicate docs", url="https://example.com/langgraph"),
+        ],
+        entities=[EntityMention(name="LangGraph", source_urls=["https://EXAMPLE.com/langgraph/", "https://example.com/langgraph"])],
+        claims=[Claim(text="LangGraph supports stateful agents", source_urls=["https://EXAMPLE.com/langgraph/", "https://example.com/langgraph"])],
+    )
+    report = render_report(output)
+    report_path = tmp_path / "langgraph.md"
+    report_path.write_text(report, encoding="utf-8")
+
+    parsed = parse_report_file(report_path)
+
+    assert report.count("## Sources") == 1
+    assert report.count("https://EXAMPLE.com/langgraph/") == 5
+    assert "Duplicate docs" not in report
+    assert len(parsed.sources) == 1
+    assert parsed.claims[0].source_urls == ["https://EXAMPLE.com/langgraph/"]

@@ -19,9 +19,11 @@ from autowiki.models import (
     EntityMention,
     ResearchOutput,
     Source,
+    dedupe_source_urls,
     _contains_normalized_phrase,
     _dedupe_strings,
     _sources_for_urls,
+    normalize_source_url,
     normalize_text,
 )
 from autowiki.research import ReportParseError, parse_report_file
@@ -139,7 +141,7 @@ def render_sync_result(result: SyncResult) -> str:
         lines.append(f"- {rel_path}")
         if route.claims:
             lines.append("  claims:")
-            lines.extend(f"  - {claim.text}" for claim in route.claims)
+            lines.extend(f"  {_claim_line(claim)}" for claim in route.claims)
         if route.sources:
             lines.append("  sources:")
             lines.extend(f"  - {source.title}: {source.url}" for source in route.sources)
@@ -167,7 +169,17 @@ def _safe_node(node: Any) -> Any:
 
 
 def _parse_report_node(state: SyncGraphState) -> SyncGraphState:
-    return {"report": parse_report_file(state["report_path"])}
+    report = parse_report_file(state["report_path"])
+    _validate_report_sources(report)
+    return {"report": report}
+
+
+def _validate_report_sources(report: ResearchOutput) -> None:
+    for claim in report.claims:
+        claim.source_urls = dedupe_source_urls(claim.source_urls)
+    unsourced = [claim.text for claim in report.claims if not claim.source_urls]
+    if unsourced:
+        raise SyncError(f"claim must include at least one valid source URL: {unsourced[0]}")
 
 
 def _route_entities_node(state: SyncGraphState) -> SyncGraphState:
@@ -465,7 +477,7 @@ def _claims_for_entity(entity: EntityMention, claims: list[Claim]) -> list[Claim
 
 
 def _sources_for_entity(entity: EntityMention, claims: tuple[Claim, ...], sources: list[Source]) -> list[Source]:
-    sources_by_url = {str(source.url): source for source in sources}
+    sources_by_url = {normalize_source_url(str(source.url)): source for source in sources}
     urls = [*entity.source_urls]
     for claim in claims:
         urls.extend(claim.source_urls)
@@ -537,6 +549,7 @@ def _source_line(source: Source) -> str:
 
 
 def _links(urls: list[str]) -> str:
+    urls = dedupe_source_urls(urls)
     if not urls:
         return ""
     return " " + " ".join(f"[{index + 1}]({url})" for index, url in enumerate(urls))
