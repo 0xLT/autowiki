@@ -17,6 +17,18 @@ SEARCH_ENV_BY_PROVIDER = {
     "tavily": "TAVILY_API_KEY",
 }
 SUPPORTED_MODEL_PROVIDERS = "openai, anthropic, codex, claude-code, claude, or fake"
+MODEL_PROVIDER_HINTS = {
+    "fake": "No setup needed; use with search.provider=fake for the no-key demo.",
+    "openai": "Set OPENAI_API_KEY in .env or the environment.",
+    "anthropic": "Set ANTHROPIC_API_KEY in .env or the environment.",
+    "codex": "Install Codex CLI, run `codex login`, and set CODEX_HOME or CODEX_BIN only if using non-default paths.",
+    "claude": "Install Claude Code, run `claude auth login` or `claude setup-token`, and set CLAUDE_BIN only if needed.",
+    "claude-code": "Install Claude Code, run `claude auth login` or `claude setup-token`, and set CLAUDE_BIN only if needed.",
+}
+SEARCH_PROVIDER_HINTS = {
+    "fake": "No setup needed; use with provider.name=fake for the no-key demo.",
+    "tavily": "Set TAVILY_API_KEY in .env or the environment, or use search.provider=fake for the no-key demo.",
+}
 
 
 class ProviderConfigError(RuntimeError):
@@ -176,20 +188,39 @@ def validate_provider_setup(config: AutowikiConfig, env: Mapping[str, str]) -> l
             messages.append(f"OK provider env: {env_name}")
         else:
             messages.append(f"MISSING {env_name}: set it in .env or the environment")
+            messages.append(f"Next: copy `.env.example` to `.env` and set {env_name}; {_model_provider_hint(config.provider_name)}")
     for env_name in search_required_env(config):
         if env.get(env_name):
             messages.append(f"OK search env: {env_name}")
         else:
             messages.append(f"MISSING {env_name}: set it in .env or the environment")
+            messages.append(f"Next: copy `.env.example` to `.env` and set {env_name}; {_search_provider_hint(config.search_provider)}")
 
     for factory, label in ((create_chat_model, "model provider"), (create_search_tool, "search provider")):
         try:
             factory(config, env)
         except ProviderConfigError as exc:
             messages.append(f"INVALID {label}: {exc}")
+            if label == "model provider":
+                messages.append(f"Next: {_model_provider_hint(config.provider_name)}")
+            else:
+                messages.append(f"Next: {_search_provider_hint(config.search_provider)}")
         else:
             messages.append(f"OK {label}")
     return messages
+
+
+def _model_provider_hint(provider_name: str) -> str:
+    provider = provider_name.lower()
+    return MODEL_PROVIDER_HINTS.get(
+        provider,
+        f"set provider.name to one of {SUPPORTED_MODEL_PROVIDERS}.",
+    )
+
+
+def _search_provider_hint(search_provider: str) -> str:
+    provider = search_provider.lower()
+    return SEARCH_PROVIDER_HINTS.get(provider, "set search.provider to tavily or fake.")
 
 
 def provider_required_env(config: AutowikiConfig) -> list[str]:

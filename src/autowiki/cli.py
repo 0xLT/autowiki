@@ -35,6 +35,9 @@ def init(
         typer.echo(f"created: {item}")
     for item in existing:
         typer.echo(f"exists: {item}")
+    typer.echo("Next: run `autowiki doctor` to validate the workspace.")
+    typer.echo("Demo path: set provider.name=fake and search.provider=fake for a no-key local demo.")
+    typer.echo("Real-provider path: copy `.env.example` to `.env`, add API keys or CLI OAuth setup, then rerun `autowiki doctor`.")
 
 
 @app.command()

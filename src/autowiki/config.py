@@ -21,19 +21,24 @@ search:
   max_results: 5
 """
 
-ENV_EXAMPLE = """# Required when provider.name is openai in config.yaml.
+ENV_EXAMPLE = """# Model provider options for config.yaml: fake, openai, anthropic, codex, claude-code, claude.
+# Search provider options for config.yaml: fake, tavily.
+
+# Required when provider.name is openai.
 OPENAI_API_KEY=
 
-# Use this instead if provider.name is anthropic.
+# Required when provider.name is anthropic.
 ANTHROPIC_API_KEY=
 
 # Optional when provider.name is codex and Codex auth is not in ~/.codex.
+# Run `codex login` first.
 CODEX_HOME=
 
 # Optional when the Codex CLI binary is not named codex or is not on PATH.
 CODEX_BIN=
 
 # Optional when provider.name is claude-code and credentials are not in ~/.claude.
+# Run `claude auth login` first, or `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN.
 CLAUDE_CONFIG_DIR=
 
 # Optional when the Claude Code CLI binary is not named claude or is not on PATH.
@@ -42,7 +47,7 @@ CLAUDE_BIN=
 # Optional Claude Code subscription token from `claude setup-token`.
 CLAUDE_CODE_OAUTH_TOKEN=
 
-# Required when search.provider is tavily in config.yaml.
+# Required when search.provider is tavily.
 TAVILY_API_KEY=
 """
 
@@ -218,9 +223,21 @@ def run_doctor(root: Path) -> DoctorResult:
     try:
         config = load_config(config_path)
     except FileNotFoundError as exc:
-        return DoctorResult(False, [f"MISSING config.yaml: {exc}"])
+        return DoctorResult(
+            False,
+            [
+                f"MISSING config.yaml: {exc}",
+                f"Next: run `autowiki init {root.as_posix()}` to create config.yaml, wiki/, reports/, and .env.example.",
+            ],
+        )
     except Exception as exc:
-        return DoctorResult(False, [f"INVALID config.yaml: {exc}"])
+        return DoctorResult(
+            False,
+            [
+                f"INVALID config.yaml: {exc}",
+                "Next: fix config.yaml; provider.name must be one of fake, openai, anthropic, codex, claude-code, claude and search.provider must be fake or tavily.",
+            ],
+        )
 
     messages.append("OK config.yaml")
     env_values = {**load_env_file(root / ".env"), **os.environ}
@@ -233,12 +250,18 @@ def run_doctor(root: Path) -> DoctorResult:
         messages.append(f"OK wiki path: {config.wiki_path.as_posix()}")
     else:
         messages.append(f"MISSING wiki path: {config.wiki_path.as_posix()}")
+        messages.append(
+            f"Next: create it with `mkdir -p {config.wiki_path.as_posix()}` or rerun `autowiki init {root.as_posix()}`."
+        )
         ok = False
 
     if reports_path.is_dir():
         messages.append(f"OK reports path: {config.reports_path.as_posix()}")
     else:
         messages.append(f"MISSING reports path: {config.reports_path.as_posix()}")
+        messages.append(
+            f"Next: create it with `mkdir -p {config.reports_path.as_posix()}` or rerun `autowiki init {root.as_posix()}`."
+        )
         ok = False
 
     from autowiki.providers import validate_provider_setup
@@ -254,6 +277,6 @@ def run_doctor(root: Path) -> DoctorResult:
             f"search={config.search_provider}"
         )
     else:
-        messages.append("Doctor failed: fix the missing items above")
+        messages.append("Doctor failed: fix the missing items above, then rerun `autowiki doctor`.")
 
     return DoctorResult(ok, messages)

@@ -218,3 +218,85 @@ def test_doctor_accepts_claude_code_oauth_provider_without_anthropic_key(
         assert "OK model provider" in result.stdout
         assert "OK search provider" in result.stdout
         assert "Doctor passed: claude-code / sonnet; search=fake" in result.stdout
+
+
+def test_init_prints_first_run_next_steps() -> None:
+    with runner.isolated_filesystem():
+        result = runner.invoke(app, ["init"])
+
+    assert result.exit_code == 0
+    assert "Next: run `autowiki doctor`" in result.stdout
+    assert "Demo path: set provider.name=fake and search.provider=fake" in result.stdout
+    assert "Real-provider path: copy `.env.example` to `.env`" in result.stdout
+
+
+def test_doctor_missing_config_message_points_to_init() -> None:
+    with runner.isolated_filesystem():
+        result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    assert "MISSING config.yaml" in result.stdout
+    assert "Next: run `autowiki init .`" in result.stdout
+
+
+def test_doctor_missing_paths_message_points_to_mkdir_or_init() -> None:
+    with runner.isolated_filesystem():
+        Path("config.yaml").write_text(
+            "wiki:\n"
+            "  path: wiki\n"
+            "reports:\n"
+            "  path: reports\n"
+            "provider:\n"
+            "  name: fake\n"
+            "search:\n"
+            "  provider: fake\n",
+            encoding="utf-8",
+        )
+
+        result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    assert "MISSING wiki path: wiki" in result.stdout
+    assert "Next: create it with `mkdir -p wiki`" in result.stdout
+    assert "MISSING reports path: reports" in result.stdout
+    assert "Next: create it with `mkdir -p reports`" in result.stdout
+
+
+def test_doctor_missing_keys_message_has_demo_and_real_provider_next_steps() -> None:
+    with runner.isolated_filesystem():
+        init_result = runner.invoke(app, ["init"])
+        assert init_result.exit_code == 0
+
+        result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    assert "MISSING OPENAI_API_KEY" in result.stdout
+    assert "Next: copy `.env.example` to `.env` and set OPENAI_API_KEY" in result.stdout
+    assert "Set OPENAI_API_KEY" in result.stdout
+    assert "MISSING TAVILY_API_KEY" in result.stdout
+    assert "Next: copy `.env.example` to `.env` and set TAVILY_API_KEY" in result.stdout
+    assert "use search.provider=fake for the no-key demo" in result.stdout
+
+
+def test_doctor_provider_cli_oauth_message_has_next_step() -> None:
+    with runner.isolated_filesystem():
+        init_result = runner.invoke(app, ["init"])
+        assert init_result.exit_code == 0
+        Path("config.yaml").write_text(
+            "wiki:\n"
+            "  path: wiki\n"
+            "reports:\n"
+            "  path: reports\n"
+            "provider:\n"
+            "  name: codex\n"
+            "  model: gpt-5.5\n"
+            "search:\n"
+            "  provider: fake\n",
+            encoding="utf-8",
+        )
+
+        result = runner.invoke(app, ["doctor"], env={"CODEX_HOME": "missing-codex"})
+
+    assert result.exit_code == 1
+    assert "INVALID model provider: missing Codex auth file" in result.stdout
+    assert "Next: Install Codex CLI, run `codex login`" in result.stdout
