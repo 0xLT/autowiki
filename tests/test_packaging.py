@@ -16,5 +16,8 @@ def test_sdist_includes_markdown_report_fixtures(tmp_path: Path) -> None:
     with tarfile.open(sdist) as archive:
         names = set(archive.getnames())
 
+    assert any(name.endswith("README.md") for name in names)
+    assert any(name.endswith("CHANGELOG.md") for name in names)
+    assert any(name.endswith("LICENSE") for name in names)
     assert any(name.endswith("tests/fixtures/reports/langgraph.md") for name in names)
     assert any(name.endswith("tests/fixtures/wiki/LangGraph.md") for name in names)
