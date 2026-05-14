@@ -17,9 +17,21 @@ The MVP is intentionally conservative:
 4. Routes report entities to existing local wiki pages by title, alias, normalized match, or bounded fuzzy match.
 5. Previews or applies safe rewrites to existing wiki pages.
 
+## Install
+
+Recommended v0.1 install path: run the tagged GitHub release with `uvx`.
+
+```bash
+uvx --from git+https://github.com/0xLT/autowiki.git@v0.1.0 autowiki --help
+```
+
+Use this path for the v0.1 public launch because the package is not published to PyPI yet. After PyPI publication, this section should switch to the PyPI `uvx autowiki` command.
+
 ## Install for development
 
 ```bash
+git clone https://github.com/0xLT/autowiki.git
+cd autowiki
 uv sync
 uv run autowiki --help
 uv run pytest
@@ -275,11 +287,19 @@ That separation keeps research, report generation, routing, and durable wiki mut
 
 Before cutting an open-source release:
 
+- [ ] Confirm `README.md` names exactly one recommended user install path. For v0.1, use the tagged GitHub `uvx --from git+https://github.com/0xLT/autowiki.git@v0.1.0 autowiki` path; do not advertise PyPI until the package is published there.
+- [ ] Confirm `CHANGELOG.md` has a dated v0.1 section with capabilities and known limitations.
 - [ ] `uv run pytest`
 - [ ] `uv run python -m compileall -q src`
-- [ ] `uv build`
-- [ ] Verify no secrets are committed (`.env`, API keys, tokens, local reports with private data).
+- [ ] `rm -rf dist && uv build`
+- [ ] Inspect artifact contents:
+  - [ ] `tar -tzf dist/autowiki-0.1.0.tar.gz | sort`
+  - [ ] `python -m zipfile -l dist/autowiki-0.1.0-py3-none-any.whl`
+  - [ ] Confirm `README.md`, `CHANGELOG.md`, and `LICENSE` are present where expected.
+  - [ ] Confirm source files, package metadata, tests, and test fixtures are present.
+  - [ ] Confirm local/private data are absent: `.env`, API keys, tokens, generated private reports, local wiki contents, `.git`, cache directories, and build logs.
 - [ ] Confirm `config.example.yaml` and `.env.example` match supported providers.
-- [ ] Confirm the repository has the intended license file.
+- [ ] Confirm the repository has the intended MIT `LICENSE` file and package metadata.
 - [ ] Run the documented [real-provider release smoke test](docs/release-smoke-test.md) from a temporary directory with at least one API-key model provider plus Tavily.
-- [ ] Record the smoke-test doctor, report, and sync dry-run results in the release notes.
+- [ ] Record the smoke-test doctor, report, sync dry-run, artifact inspection, and tag SHA in the release notes.
+- [ ] Tag the release (`git tag v0.1.0`) only after the above checks pass, then push the tag and create the GitHub release from the changelog notes.

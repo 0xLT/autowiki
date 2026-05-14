@@ -49,6 +49,7 @@ include = [
     "tests/**/*.py",
     "tests/fixtures/**/*.md",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
 ]
 artifacts = [
